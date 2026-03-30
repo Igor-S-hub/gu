@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from chunker import Chunk, TextChunker
 from paths import original_path, stage_path, read_input
 from stages.base import StageConfig
@@ -89,9 +91,25 @@ No explanations, no change log — only the corrected text.\
         if chunker.estimate_tokens(combined) <= chunker.content_budget():
             return [Chunk(content=combined, context="", index=0, total=1)]
 
-        # Если абзацы не выровнены — разбиваем объединённый текст как есть
+        # Если абзацы не выровнены — предупреждаем модель и чанкуем как есть
         if len(orig_paras) != len(trans_paras):
-            return chunker.make_chunks(combined)
+            print(
+                f"  [verify] ⚠ Расхождение абзацев: "
+                f"оригинал {len(orig_paras)}, перевод {len(trans_paras)}",
+                file=sys.stderr,
+            )
+            warning = (
+                "⚠ PARAGRAPH COUNT MISMATCH: "
+                f"original has {len(orig_paras)} paragraphs, "
+                f"translation has {len(trans_paras)} paragraphs.\n"
+                "The translation has LOST or MERGED paragraphs. "
+                "You MUST restore 1:1 paragraph correspondence with the original "
+                "in addition to verifying content accuracy.\n\n"
+            )
+            chunks = chunker.make_chunks(combined)
+            for c in chunks:
+                c.content = warning + c.content
+            return chunks
 
         # Paired even distribution
         n = len(orig_paras)
