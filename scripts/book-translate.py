@@ -22,9 +22,20 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from llm import LlmConnectionError, LlmHandler  # noqa: E402
+from llm import LlmConnectionError, LlmHandler, LlmModelNotFoundError  # noqa: E402
+from stages import STAGE_LLM_CONFIG  # noqa: E402
 
 STAGES = ["draft", "edit", "verify", "literary", "proofread", "full"]
+
+
+def make_handler(stage: str) -> LlmHandler:
+    cfg = STAGE_LLM_CONFIG[stage]
+    return LlmHandler(
+        system_prompt=cfg.system_prompt,
+        model=cfg.model,
+        options=cfg.options,
+        stream=True,
+    )
 
 
 def parser() -> argparse.ArgumentParser:
@@ -134,17 +145,28 @@ def main() -> None:
         # TODO: show_status()
         return
 
-    # TODO: dispatch to stage runners
-    # Each runner will build an LlmHandler configured for its stage, e.g.:
-    #
-    #   handler = LlmHandler(
-    #       system_prompt=DRAFT_SYSTEM_PROMPT,
-    #       model="qwen2.5:32b",
-    #       options={"temperature": 0.3},
-    #       stream=True,
-    #   )
-    #   result = handler(user_prompt)
-    raise NotImplementedError(f"Stage '{args.stage}' is not implemented yet.")
+    stages = [args.stage] if args.stage != "full" else ["draft", "edit", "verify", "literary", "proofread"]
+
+    try:
+        for stage in stages:
+            handler = make_handler(stage)
+
+            user_prompt = STAGE_LLM_CONFIG[stage].build_user_prompt(
+                args.volume or args.vol_batch,
+                args.chapter,  # None in batch mode — TODO: loop over chapters
+            )
+
+            result = handler(user_prompt)
+
+            # TODO: сохранить result в выходной файл
+            print(result)
+
+    except LlmConnectionError as e:
+        print(f"Ошибка подключения к Ollama:\n{e}", file=sys.stderr)
+        sys.exit(1)
+    except LlmModelNotFoundError as e:
+        print(f"Модель не найдена:\n{e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
