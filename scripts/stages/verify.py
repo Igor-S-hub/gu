@@ -10,9 +10,12 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 
 from chunker import Chunk, TextChunker
+
+logger = logging.getLogger("translate")
 from paths import original_path, stage_path, read_input
 from stages.base import StageConfig
 
@@ -97,6 +100,10 @@ No explanations, no change log — only the corrected text.\
                 f"  [verify] ⚠ Расхождение абзацев: "
                 f"оригинал {len(orig_paras)}, перевод {len(trans_paras)}",
                 file=sys.stderr,
+            )
+            logger.warning(
+                "[verify] том %s гл %s — расхождение абзацев: оригинал %d, перевод %d",
+                volume, chapter, len(orig_paras), len(trans_paras),
             )
             warning = (
                 "⚠ PARAGRAPH COUNT MISMATCH: "

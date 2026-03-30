@@ -19,6 +19,7 @@ Pipeline литературного перевода «蛊真人» (5 этапо
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -27,6 +28,21 @@ from chunker import TextChunker  # noqa: E402
 from llm import LlmConnectionError, LlmHandler, LlmModelNotFoundError  # noqa: E402
 from paths import BASE_DIR, final_path, list_original_chapters, stage_path  # noqa: E402
 from stages import STAGE_LLM_CONFIG  # noqa: E402
+
+LOG_PATH = BASE_DIR / "translate.log"
+
+logger = logging.getLogger("translate")
+
+
+def setup_logging() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s  %(levelname)-8s  %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[
+            logging.FileHandler(LOG_PATH, encoding="utf-8"),
+        ],
+    )
 
 PIPELINE = ["draft", "edit", "verify", "literary", "proofread"]
 STAGES = PIPELINE + ["full"]
@@ -111,6 +127,7 @@ def run_stage(
 ) -> None:
     if skip_if_done and progress.is_done(volume, chapter, stage):
         print(f"  [{stage}] {volume}/{chapter} — пропуск (уже выполнено)")
+        logger.info("[%s] том %s гл %s — пропуск (уже выполнено)", stage, volume, chapter)
         return
 
     cfg = STAGE_LLM_CONFIG[stage]
@@ -122,6 +139,8 @@ def run_stage(
         output_ratio=cfg.output_ratio,
     )
     chunks = cfg.make_chunks(volume, chapter, chunker)
+
+    logger.info("[%s] том %s гл %s — начало (%d чанк(ов))", stage, volume, chapter, len(chunks))
 
     if len(chunks) == 1:
         user_prompt = cfg.format_chunk_prompt(chunks[0])
@@ -140,18 +159,24 @@ def run_stage(
                 f"часть {chunk.index + 1}/{chunk.total}…",
                 flush=True,
             )
+            logger.info(
+                "[%s] том %s гл %s — чанк %d/%d",
+                stage, volume, chapter, chunk.index + 1, chunk.total,
+            )
             part = handler(user_prompt)
             results.append(part)
         result = "\n\n".join(results)
 
     if preview:
         print(result)
+        logger.info("[%s] том %s гл %s — preview, не сохранено", stage, volume, chapter)
         return
 
     out = output_path(stage, volume, chapter)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(result, encoding="utf-8")
     print(f"  [{stage}] {volume}/{chapter} → {out.relative_to(BASE_DIR)}")
+    logger.info("[%s] том %s гл %s — готово → %s", stage, volume, chapter, out.relative_to(BASE_DIR))
 
     progress.mark_done(volume, chapter, stage)
     progress.save()
@@ -255,6 +280,8 @@ def validate(args: argparse.Namespace, p: argparse.ArgumentParser) -> None:
 
 
 def main() -> None:
+    setup_logging()
+
     p = parser()
     args = p.parse_args()
     validate(args, p)
@@ -286,24 +313,36 @@ def main() -> None:
     try:
         handlers = {stage: make_handler(stage) for stage in stages}
     except (LlmConnectionError, LlmModelNotFoundError) as e:
+        logger.error("Ошибка подключения к LLM: %s", e)
         print(e, file=sys.stderr)
         sys.exit(1)
 
+    logger.info(
+        "=== Запуск: этап(ы)=%s том=%s главы=%s..%s (%d шт) ===",
+        "+".join(stages), volume, chapters[0], chapters[-1], len(chapters),
+    )
     try:
         for stage in stages:
+            logger.info("--- Этап [%s] том %s: начало ---", stage, volume)
             for chapter in chapters:
+                logger.info("Глава %s том %s — начало", chapter, volume)
                 run_stage(
                     stage, volume, chapter,
                     handlers[stage], progress,
                     preview=args.preview,
                     skip_if_done=skip_if_done,
                 )
+                logger.info("Глава %s том %s — конец", chapter, volume)
+            logger.info("--- Этап [%s] том %s: конец ---", stage, volume)
     except (LlmConnectionError, LlmModelNotFoundError) as e:
+        logger.error("Ошибка LLM во время обработки: %s", e)
         print(e, file=sys.stderr)
         sys.exit(1)
     except FileNotFoundError as e:
+        logger.error("Файл не найден: %s", e)
         print(e, file=sys.stderr)
         sys.exit(1)
+    logger.info("=== Завершено: этап(ы)=%s том=%s ===", "+".join(stages), volume)
 
 
 if __name__ == "__main__":
