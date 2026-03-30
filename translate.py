@@ -31,7 +31,8 @@ GLOSSARY_PATH = BASE_DIR / "glossary.md"
 PROGRESS_PATH = BASE_DIR / "progress.json"
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
-MODEL = "qwen2.5:14b"
+MODEL = "qwen2.5:32b"
+# MODEL = "qwen2.5:14b"
 
 # ── Параметры чанкинга ───────────────────────────────────────────────────────
 
@@ -61,7 +62,9 @@ EVERY description from the original. Do NOT skip, summarize, or compress ANY par
 The translation must be the SAME length as the original or longer. If the original has 10 paragraphs,
 the translation must have 10 paragraphs. This is the most important rule.
 
-3. **Accuracy**: Convey all semantic nuances of the original. Do not add anything that is not in the source.
+3. **Literary quality**: The Russian text must read naturally, like a published novel —
+not a word-for-word crib. Use rich vocabulary, natural sentence structure, and proper Russian style.
+But never sacrifice accuracy for style.
 
 4. **Dialogue**: Preserve each character's speech patterns. Rough speech must stay rough,
 elevated speech must stay elevated. Use natural Russian expressions, not calques from Chinese.
@@ -78,8 +81,9 @@ Do NOT add translator's notes, comments, or explanations — output ONLY the tra
 8. **Pronouns and gender**: Chinese often omits gender. Determine character gender from context
 and use correct Russian pronouns, adjective endings, and verb forms.
 
-9. **时辰 (shíchén)**: This is a traditional Chinese time unit equal to 2 modern hours.
-Convert it to hours and use standard modern time.
+9. **时辰 (shíchén) — IMPORTANT**: 时辰 is a traditional Chinese time unit. 1 时辰 = 2 modern hours.
+You MUST multiply by 2 when converting. Examples: 一个时辰 → два часа, 三个时辰 → шесть часов,
+半个时辰 → один час. Do NOT translate 时辰 as "час" directly.
 
 ## Mandatory glossary
 
@@ -95,6 +99,13 @@ across the entire novel:
 - Use rich, varied Russian vocabulary. Avoid repeating the same words in consecutive sentences.
 - Convey characters' inner world with the same depth as the original.
 - Translate internal monologue naturally: 他心中 → «подумал он», «мысль промелькнула», etc.
+
+## ABSOLUTE PROHIBITIONS — violating these is a critical failure
+
+- NEVER leave Chinese characters (汉字) in the output. Every character must be translated or transliterated.
+- NEVER use Latin/pinyin for character names (no "Fang Yuan", "Bai Ningbing", etc.). Always use Cyrillic.
+- NEVER invent alternative translations for terms in the glossary. Use EXACTLY what is listed.
+- NEVER omit paragraphs, even if they seem repetitive or minor.
 
 Respond with ONLY the translated text. No explanations, comments, or notes.
 """
@@ -251,7 +262,7 @@ def call_ollama(system_prompt: str, user_prompt: str, stream: bool = True) -> st
         "prompt": user_prompt,
         "stream": stream,
         "options": {
-            "temperature": 0.3,
+            "temperature": 0.5,
             "top_p": 0.9,
             "num_predict": 8192,
             "num_ctx": 16384,
