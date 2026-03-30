@@ -18,15 +18,73 @@ Pipeline литературного перевода «蛊真人» (5 этапо
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from llm import LlmConnectionError, LlmHandler, LlmModelNotFoundError  # noqa: E402
+from paths import BASE_DIR, final_path, list_original_chapters, stage_path  # noqa: E402
 from stages import STAGE_LLM_CONFIG  # noqa: E402
 
-STAGES = ["draft", "edit", "verify", "literary", "proofread", "full"]
+PIPELINE = ["draft", "edit", "verify", "literary", "proofread"]
+STAGES = PIPELINE + ["full"]
 
+
+# ── Progress ──────────────────────────────────────────────────────────────────
+
+class Progress:
+    def __init__(self, path: Path = BASE_DIR / "progress.json") -> None:
+        self._path = path
+        self._data: dict = self._load()
+
+    def _load(self) -> dict:
+        if not self._path.exists():
+            return {}
+        data = json.loads(self._path.read_text(encoding="utf-8"))
+        # Старый формат: значения — списки int, а не dict. Сбрасываем.
+        if data and not isinstance(next(iter(data.values())), dict):
+            return {}
+        return data
+
+    def save(self) -> None:
+        self._path.write_text(
+            json.dumps(self._data, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def mark_done(self, volume: int, chapter: int, stage: str) -> None:
+        v, c = str(volume), str(chapter)
+        done = self._data.setdefault(v, {}).setdefault(c, [])
+        if stage not in done:
+            done.append(stage)
+
+    def is_done(self, volume: int, chapter: int, stage: str) -> bool:
+        return stage in self._data.get(str(volume), {}).get(str(chapter), [])
+
+    def volumes(self) -> list[int]:
+        return sorted(self._data, key=int)
+
+    def chapters(self, volume: int) -> list[int]:
+        return sorted(self._data.get(str(volume), {}), key=int)
+
+    def stages_done(self, volume: int, chapter: int) -> list[str]:
+        return self._data.get(str(volume), {}).get(str(chapter), [])
+
+
+# ── Paths ─────────────────────────────────────────────────────────────────────
+
+def output_path(stage: str, volume: int, chapter: int) -> Path:
+    """Куда записывать результат этапа.
+
+    proofread — финальный перевод в translated/; остальные — в stages/{stage}/.
+    """
+    if stage == "proofread":
+        return final_path(volume, chapter)
+    return stage_path(stage, volume, chapter)
+
+
+# ── Handler ───────────────────────────────────────────────────────────────────
 
 def make_handler(stage: str) -> LlmHandler:
     cfg = STAGE_LLM_CONFIG[stage]
@@ -37,6 +95,63 @@ def make_handler(stage: str) -> LlmHandler:
         stream=True,
     )
 
+
+# ── Stage execution ───────────────────────────────────────────────────────────
+
+def run_stage(
+    stage: str,
+    volume: int,
+    chapter: int,
+    handler: LlmHandler,
+    progress: Progress,
+    *,
+    preview: bool = False,
+    skip_if_done: bool = True,
+) -> None:
+    if skip_if_done and progress.is_done(volume, chapter, stage):
+        print(f"  [{stage}] {volume}/{chapter} — пропуск (уже выполнено)")
+        return
+
+    cfg = STAGE_LLM_CONFIG[stage]
+    user_prompt = cfg.build_user_prompt(volume, chapter)
+
+    print(f"  [{stage}] {volume}/{chapter} — запуск…", flush=True)
+    result = handler(user_prompt)
+
+    if preview:
+        print(result)
+        return
+
+    out = output_path(stage, volume, chapter)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(result, encoding="utf-8")
+    print(f"  [{stage}] {volume}/{chapter} → {out.relative_to(BASE_DIR)}")
+
+    progress.mark_done(volume, chapter, stage)
+    progress.save()
+
+
+# ── Status ────────────────────────────────────────────────────────────────────
+
+def show_status() -> None:
+    progress = Progress()
+    if not progress.volumes():
+        print("Прогресс пуст.")
+        return
+    abbr = {"draft": "DR", "edit": "ED", "verify": "VF", "literary": "LT", "proofread": "PR"}
+    header = "  ".join(abbr[s] for s in PIPELINE)
+    print(f"{'Гл.':>8}  {header}")
+    for vol in progress.volumes():
+        print(f"Том {vol}:")
+        for ch in progress.chapters(vol):
+            done = progress.stages_done(vol, ch)
+            marks = "  ".join(
+                f"[{abbr[s]}]" if s in done else f" {abbr[s]} " for s in PIPELINE
+            )
+            print(f"  {ch:>6}:  {marks}")
+
+
+# ── CLI ───────────────────────────────────────────────────────────────────────
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -55,51 +170,28 @@ def parser() -> argparse.ArgumentParser:
         """,
     )
 
-    # ── Режим ─────────────────────────────────────────────────────────────────
     p.add_argument(
         "--stage", choices=STAGES, metavar="STAGE",
         help=f"Этап для запуска: {{{', '.join(STAGES)}}}",
     )
-
-    # ── Цель: одна глава (позиционные) ────────────────────────────────────────
     p.add_argument("volume", type=int, nargs="?", metavar="VOLUME",
                    help="Номер тома")
     p.add_argument("chapter", type=int, nargs="?", metavar="CHAPTER",
                    help="Номер главы")
-
-    # ── Цель: пакетный режим ──────────────────────────────────────────────────
-    p.add_argument(
-        "--volume", dest="vol_batch", type=int, metavar="VOLUME",
-        help="Пакетный режим: обработать весь том",
-    )
-    p.add_argument(
-        "--from", dest="from_ch", type=int, default=None, metavar="N",
-        help="Начать с главы N (только с --volume)",
-    )
-    p.add_argument(
-        "--to", dest="to_ch", type=int, default=None, metavar="N",
-        help="Закончить на главе N (только с --volume)",
-    )
-
-    # ── Поведение ─────────────────────────────────────────────────────────────
-    p.add_argument(
-        "--resume", action="store_true",
-        help="Продолжить с первого незавершённого шага (только --stage full)",
-    )
-    p.add_argument(
-        "--retry", action="store_true",
-        help="Повторить этап, даже если уже выполнен",
-    )
-    p.add_argument(
-        "--preview", action="store_true",
-        help="Показать результат, не сохранять (только одна глава)",
-    )
-
-    # ── Утилиты ───────────────────────────────────────────────────────────────
-    p.add_argument(
-        "--status", action="store_true",
-        help="Показать прогресс по всем этапам и выйти",
-    )
+    p.add_argument("--volume", dest="vol_batch", type=int, metavar="VOLUME",
+                   help="Пакетный режим: обработать весь том")
+    p.add_argument("--from", dest="from_ch", type=int, default=None, metavar="N",
+                   help="Начать с главы N (только с --volume)")
+    p.add_argument("--to", dest="to_ch", type=int, default=None, metavar="N",
+                   help="Закончить на главе N (только с --volume)")
+    p.add_argument("--resume", action="store_true",
+                   help="Пропустить уже выполненные этапы (только --stage full)")
+    p.add_argument("--retry", action="store_true",
+                   help="Повторить этап, даже если уже выполнен")
+    p.add_argument("--preview", action="store_true",
+                   help="Показать результат, не сохранять (только одна глава)")
+    p.add_argument("--status", action="store_true",
+                   help="Показать прогресс по всем этапам и выйти")
 
     return p
 
@@ -142,30 +234,49 @@ def main() -> None:
     validate(args, p)
 
     if args.status:
-        # TODO: show_status()
+        show_status()
         return
 
-    stages = [args.stage] if args.stage != "full" else ["draft", "edit", "verify", "literary", "proofread"]
+    stages = PIPELINE if args.stage == "full" else [args.stage]
+
+    # Определяем список глав
+    if args.volume is not None and args.chapter is not None:
+        volume, chapters = args.volume, [args.chapter]
+    else:
+        volume = args.vol_batch
+        all_ch = list_original_chapters(volume)
+        lo = args.from_ch or all_ch[0]
+        hi = args.to_ch or all_ch[-1]
+        chapters = [c for c in all_ch if lo <= c <= hi]
+
+    progress = Progress()
+
+    # full без --resume перезапускает всё; одиночный этап и full --resume — пропускают готовые
+    skip_if_done = args.resume or args.stage != "full"
+    if args.retry:
+        skip_if_done = False
+
+    # Создаём обработчики один раз (запускает Ollama один раз)
+    try:
+        handlers = {stage: make_handler(stage) for stage in stages}
+    except (LlmConnectionError, LlmModelNotFoundError) as e:
+        print(e, file=sys.stderr)
+        sys.exit(1)
 
     try:
-        for stage in stages:
-            handler = make_handler(stage)
-
-            user_prompt = STAGE_LLM_CONFIG[stage].build_user_prompt(
-                args.volume or args.vol_batch,
-                args.chapter,  # None in batch mode — TODO: loop over chapters
-            )
-
-            result = handler(user_prompt)
-
-            # TODO: сохранить result в выходной файл
-            print(result)
-
-    except LlmConnectionError as e:
-        print(f"Ошибка подключения к Ollama:\n{e}", file=sys.stderr)
+        for chapter in chapters:
+            for stage in stages:
+                run_stage(
+                    stage, volume, chapter,
+                    handlers[stage], progress,
+                    preview=args.preview,
+                    skip_if_done=skip_if_done,
+                )
+    except (LlmConnectionError, LlmModelNotFoundError) as e:
+        print(e, file=sys.stderr)
         sys.exit(1)
-    except LlmModelNotFoundError as e:
-        print(f"Модель не найдена:\n{e}", file=sys.stderr)
+    except FileNotFoundError as e:
+        print(e, file=sys.stderr)
         sys.exit(1)
 
 

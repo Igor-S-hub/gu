@@ -32,6 +32,14 @@ def load_glossary() -> str:
     return ""
 
 
+def list_original_chapters(volume: int) -> list[int]:
+    """Список номеров глав, доступных в original/volume {v}/."""
+    vol_dir = ORIGINAL_DIR / f"volume {volume}"
+    if not vol_dir.exists():
+        raise FileNotFoundError(f"Том не найден: {vol_dir}")
+    return sorted(int(p.stem) for p in vol_dir.glob("*.md") if p.stem.isdigit())
+
+
 def read_input(path: Path) -> str:
     """Прочитать входной файл; понятная ошибка если не найден."""
     if not path.exists():
