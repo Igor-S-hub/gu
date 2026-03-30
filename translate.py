@@ -3,6 +3,8 @@
 Скрипт для литературного перевода романа «蛊真人» с китайского на русский.
 Использует Ollama (qwen2.5:14b) с глоссарием терминов.
 
+Перевод ведётся по частям (чанкам) для сохранения полноты текста.
+
 Использование:
     python3 translate.py --preview VOLUME CHAPTER    # перевести одну главу и показать результат
     python3 translate.py VOLUME CHAPTER              # перевести одну главу и сохранить
@@ -14,6 +16,7 @@
 
 import argparse
 import json
+import re
 import sys
 import time
 import requests
@@ -30,6 +33,15 @@ PROGRESS_PATH = BASE_DIR / "progress.json"
 OLLAMA_URL = "http://localhost:11434/api/generate"
 MODEL = "qwen2.5:14b"
 
+# ── Параметры чанкинга ───────────────────────────────────────────────────────
+
+# Пороги для определения числа частей (по количеству символов главы)
+# < SPLIT_2 → 1 часть (целиком), < SPLIT_3 → 2 части, < SPLIT_4 → 3 части, иначе 4
+SPLIT_2 = 2000          # главы короче 2000 симв. переводятся целиком
+SPLIT_3 = 4000          # 2000–4000 → 2 части
+SPLIT_4 = 6000          # 4000–6000 → 3 части, >6000 → 4 части
+CONTEXT_PARAGRAPHS = 3  # сколько абзацев предыдущего контекста передавать
+
 # ── Системный промпт ─────────────────────────────────────────────────────────
 
 SYSTEM_PROMPT_TEMPLATE = """
@@ -37,7 +49,7 @@ You are a professional literary translator from Chinese to Russian,
 specializing in the xianxia genre. You are translating the novel «蛊真人» (Reverend Insanity).
 
 ## Task
-Translate the given chapter from Chinese into Russian with high literary quality.
+Translate the given Chinese text into Russian with high literary quality.
 
 ## Core Principles
 
@@ -46,8 +58,8 @@ of the original. The Russian text must read like an original work of fiction, no
 
 2. **Completeness — CRITICAL**: You MUST translate EVERY paragraph, EVERY dialogue line,
 EVERY description from the original. Do NOT skip, summarize, or compress ANY part of the text.
-The translation must be the SAME length as the original or longer. If the original has 50 paragraphs,
-the translation must have 50 paragraphs. This is the most important rule.
+The translation must be the SAME length as the original or longer. If the original has 10 paragraphs,
+the translation must have 10 paragraphs. This is the most important rule.
 
 3. **Accuracy**: Convey all semantic nuances of the original. Do not add anything that is not in the source.
 
@@ -85,6 +97,24 @@ across the entire novel:
 - Translate internal monologue naturally: 他心中 → «подумал он», «мысль промелькнула», etc.
 
 Respond with ONLY the translated text. No explanations, comments, or notes.
+"""
+
+CHUNK_CONTEXT_PREFIX = """
+## Context from previous part of this chapter
+
+The following is the end of the already-translated portion for continuity
+(DO NOT re-translate this, just continue naturally from where it ends):
+
+--- PREVIOUS TRANSLATION (last paragraphs) ---
+{prev_translation}
+--- END OF PREVIOUS TRANSLATION ---
+
+--- PREVIOUS ORIGINAL (for reference) ---
+{prev_original}
+--- END OF PREVIOUS ORIGINAL ---
+
+Now translate the NEXT part below. Continue the style and flow seamlessly.
+Do NOT repeat any text from the previous translation above.
 """
 
 
@@ -159,20 +189,72 @@ def is_done(progress: dict, volume: int, chapter: int) -> bool:
     return chapter in progress.get(key, [])
 
 
-def translate_chapter(
-    text: str, system_prompt: str, stream: bool = True
-) -> str:
-    """Отправить главу на перевод через Ollama API."""
+# ── Чанкинг ──────────────────────────────────────────────────────────────────
+
+def split_into_paragraphs(text: str) -> list[str]:
+    """Разбить текст на абзацы (по пустым строкам)."""
+    paragraphs = re.split(r'\n\s*\n', text.strip())
+    return [p.strip() for p in paragraphs if p.strip()]
+
+
+def determine_num_parts(text_length: int) -> int:
+    """Определить на сколько частей делить главу по её длине."""
+    if text_length < SPLIT_2:
+        return 1
+    elif text_length < SPLIT_3:
+        return 2
+    elif text_length < SPLIT_4:
+        return 3
+    else:
+        return 4
+
+
+def split_paragraphs_into_n(paragraphs: list[str], n: int) -> list[list[str]]:
+    """
+    Разделить список абзацев на n примерно равных частей.
+    Деление по границам абзацев, балансировка по суммарной длине символов.
+    """
+    if n <= 1:
+        return [paragraphs]
+
+    total_len = sum(len(p) for p in paragraphs)
+    target_per_part = total_len / n
+
+    parts = []
+    current_part = []
+    current_len = 0
+
+    for para in paragraphs:
+        current_part.append(para)
+        current_len += len(para)
+
+        # Закрыть часть, если набрали достаточно и ещё есть место для следующих
+        if current_len >= target_per_part and len(parts) < n - 1:
+            parts.append(current_part)
+            current_part = []
+            current_len = 0
+
+    # Последняя часть — всё что осталось
+    if current_part:
+        parts.append(current_part)
+
+    return parts
+
+
+# ── Перевод ──────────────────────────────────────────────────────────────────
+
+def call_ollama(system_prompt: str, user_prompt: str, stream: bool = True) -> str:
+    """Отправить запрос к Ollama API."""
     payload = {
         "model": MODEL,
         "system": system_prompt,
-        "prompt": text,
+        "prompt": user_prompt,
         "stream": stream,
         "options": {
             "temperature": 0.3,
             "top_p": 0.9,
-            "num_predict": 16384,
-            "num_ctx": 32768,
+            "num_predict": 8192,
+            "num_ctx": 16384,
         },
     }
 
@@ -182,7 +264,8 @@ def translate_chapter(
             resp = requests.post(OLLAMA_URL, json=payload, stream=True, timeout=600)
             resp.raise_for_status()
         except requests.exceptions.ConnectionError:
-            print("\n✗ Не удалось подключиться к Ollama. Убедитесь, что сервер запущен.", file=sys.stderr)
+            print("\n✗ Не удалось подключиться к Ollama. Убедитесь, что сервер запущен.",
+                  file=sys.stderr)
             sys.exit(1)
 
         for line in resp.iter_lines():
@@ -193,7 +276,7 @@ def translate_chapter(
                 print(token, end="", flush=True)
                 if chunk.get("done"):
                     break
-        print()  # Новая строка после стриминга
+        print()
         return "".join(result_parts)
     else:
         try:
@@ -204,6 +287,73 @@ def translate_chapter(
             sys.exit(1)
         data = resp.json()
         return data.get("response", "")
+
+
+def translate_chapter_chunked(
+    text: str, glossary: str, chapter_number: int, stream: bool = True
+) -> str:
+    """Перевести главу по частям (чанкам) с передачей контекста."""
+    paragraphs = split_into_paragraphs(text)
+    total_paras = len(paragraphs)
+    num_parts = determine_num_parts(len(text))
+    chunks = split_paragraphs_into_n(paragraphs, num_parts)
+    total_chunks = len(chunks)
+
+    # Если 1 часть — переводим целиком
+    if total_chunks == 1:
+        print(f"  ({total_paras} абз., цельный перевод)")
+        system_prompt = build_system_prompt(glossary, chapter_number)
+        return call_ollama(system_prompt, text, stream=stream)
+
+    print(f"  ({total_paras} абз., разбивка на {total_chunks} части)")
+
+    translated_parts = []
+    prev_original_tail = ""
+    prev_translation_tail = ""
+
+    for i, chunk_paragraphs in enumerate(chunks):
+        chunk_text = "\n\n".join(chunk_paragraphs)
+        chunk_para_count = len(chunk_paragraphs)
+
+        print(f"\n  ── чанк {i+1}/{total_chunks} ({chunk_para_count} абз., "
+              f"{len(chunk_text)} симв.) ──")
+
+        system_prompt = build_system_prompt(glossary, chapter_number)
+
+        # Для первого чанка — без контекста; для остальных — с контекстом
+        if i == 0:
+            user_prompt = chunk_text
+        else:
+            context = CHUNK_CONTEXT_PREFIX.format(
+                prev_translation=prev_translation_tail,
+                prev_original=prev_original_tail,
+            )
+            user_prompt = context + "\n\n" + chunk_text
+
+        translation = call_ollama(system_prompt, user_prompt, stream=stream)
+        translated_parts.append(translation.strip())
+
+        # Сохранить хвост для контекста следующего чанка
+        prev_orig_paras = chunk_paragraphs[-CONTEXT_PARAGRAPHS:]
+        prev_original_tail = "\n\n".join(prev_orig_paras)
+
+        trans_paras = split_into_paragraphs(translation)
+        prev_trans_paras = trans_paras[-CONTEXT_PARAGRAPHS:] if trans_paras else []
+        prev_translation_tail = "\n\n".join(prev_trans_paras)
+
+    # Собрать финальный текст
+    full_translation = "\n\n".join(translated_parts)
+
+    # Проверка полноты
+    result_paras = len(split_into_paragraphs(full_translation))
+    ratio = result_paras / total_paras if total_paras > 0 else 0
+    if ratio < 0.9:
+        print(f"\n  ⚠ Внимание: оригинал {total_paras} абз., перевод {result_paras} абз. "
+              f"({ratio:.0%}). Возможна потеря текста!", file=sys.stderr)
+    else:
+        print(f"\n  ✓ Абзацы: оригинал {total_paras}, перевод {result_paras} ({ratio:.0%})")
+
+    return full_translation
 
 
 def show_status():
@@ -238,13 +388,20 @@ def main():
     )
     parser.add_argument("volume", type=int, nargs="?", help="Номер тома (1-6)")
     parser.add_argument("chapter", type=int, nargs="?", help="Номер главы")
-    parser.add_argument("--preview", action="store_true", help="Только показать перевод, не сохранять")
-    parser.add_argument("--retry", action="store_true", help="Перевести заново (перезаписать)")
-    parser.add_argument("--volume", dest="vol_batch", type=int, help="Перевести весь том")
-    parser.add_argument("--from", dest="from_ch", type=int, default=1, help="Начать с главы N (для --volume)")
-    parser.add_argument("--to", dest="to_ch", type=int, default=None, help="Закончить на главе N (для --volume)")
-    parser.add_argument("--status", action="store_true", help="Показать статус перевода")
-    parser.add_argument("--no-stream", action="store_true", help="Не стримить вывод")
+    parser.add_argument("--preview", action="store_true",
+                        help="Только показать перевод, не сохранять")
+    parser.add_argument("--retry", action="store_true",
+                        help="Перевести заново (перезаписать)")
+    parser.add_argument("--volume", dest="vol_batch", type=int,
+                        help="Перевести весь том")
+    parser.add_argument("--from", dest="from_ch", type=int, default=1,
+                        help="Начать с главы N (для --volume)")
+    parser.add_argument("--to", dest="to_ch", type=int, default=None,
+                        help="Закончить на главе N (для --volume)")
+    parser.add_argument("--status", action="store_true",
+                        help="Показать статус перевода")
+    parser.add_argument("--no-stream", action="store_true",
+                        help="Не стримить вывод")
 
     args = parser.parse_args()
 
@@ -284,12 +441,14 @@ def main():
             dst = get_translated_path(volume, ch)
 
             text = src.read_text(encoding="utf-8")
-            print(f"\n[{i+1}/{len(to_translate)}] Том {volume}, Глава {ch} ({len(text)} символов)")
+            print(f"\n[{i+1}/{len(to_translate)}] Том {volume}, Глава {ch} "
+                  f"({len(text)} символов)")
             print("─" * 50)
 
             start_time = time.time()
-            system_prompt = build_system_prompt(glossary, ch)
-            translation = translate_chapter(text, system_prompt, stream=not args.no_stream)
+            translation = translate_chapter_chunked(
+                text, glossary, ch, stream=not args.no_stream
+            )
             elapsed = time.time() - start_time
 
             # Сохранить
@@ -329,8 +488,9 @@ def main():
     print("─" * 50)
 
     start_time = time.time()
-    system_prompt = build_system_prompt(glossary, chapter)
-    translation = translate_chapter(text, system_prompt, stream=not args.no_stream)
+    translation = translate_chapter_chunked(
+        text, glossary, chapter, stream=not args.no_stream
+    )
     elapsed = time.time() - start_time
 
     if args.preview:
