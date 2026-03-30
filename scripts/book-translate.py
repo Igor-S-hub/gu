@@ -18,6 +18,11 @@ Pipeline литературного перевода «蛊真人» (5 этапо
 """
 
 import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from llm import LlmConnectionError, LlmHandler  # noqa: E402
 
 STAGES = ["draft", "edit", "verify", "literary", "proofread", "full"]
 
@@ -124,7 +129,22 @@ def main() -> None:
     p = parser()
     args = p.parse_args()
     validate(args, p)
-    print(args)  # TODO: dispatch
+
+    if args.status:
+        # TODO: show_status()
+        return
+
+    # TODO: dispatch to stage runners
+    # Each runner will build an LlmHandler configured for its stage, e.g.:
+    #
+    #   handler = LlmHandler(
+    #       system_prompt=DRAFT_SYSTEM_PROMPT,
+    #       model="qwen2.5:32b",
+    #       options={"temperature": 0.3},
+    #       stream=True,
+    #   )
+    #   result = handler(user_prompt)
+    raise NotImplementedError(f"Stage '{args.stage}' is not implemented yet.")
 
 
 if __name__ == "__main__":
