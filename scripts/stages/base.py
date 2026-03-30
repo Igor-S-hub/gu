@@ -1,7 +1,10 @@
 """Базовый класс для конфигурации этапа пайплайна перевода."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 
+from chunker import Chunk, TextChunker
 from paths import load_glossary
 
 
@@ -21,5 +24,54 @@ class StageConfig(ABC):
     @abstractmethod
     def system_prompt(self) -> str: ...
 
+    @property
+    def output_ratio(self) -> float:
+        """Ожидаемое соотношение выход/вход для расчёта бюджета чанков.
+
+        По умолчанию 1.0 (RU → RU). Переопределить в этапах
+        с другим соотношением (напр. draft: CN → RU ≈ 1.5).
+        """
+        return 1.0
+
     @abstractmethod
     def build_user_prompt(self, volume: int, chapter: int) -> str: ...
+
+    def load_input(self, volume: int, chapter: int) -> str:
+        """Загрузить исходный текст для разбивки на чанки.
+
+        По умолчанию совпадает с build_user_prompt. Переопределить,
+        если загрузка входных данных отличается от формирования промпта
+        (напр. verify — два текста).
+        """
+        return self.build_user_prompt(volume, chapter)
+
+    def make_chunks(
+        self, volume: int, chapter: int, chunker: TextChunker,
+    ) -> list[Chunk]:
+        """Разбить вход на чанки. Переопределить для этапов с несколькими входами."""
+        text = self.load_input(volume, chapter)
+        return chunker.make_chunks(text)
+
+    def format_chunk_prompt(self, chunk: Chunk) -> str:
+        """Сформировать user prompt из чанка.
+
+        Один чанк — возвращает content как есть (обратная совместимость).
+        Несколько чанков — оборачивает content контекстом и инструкциями.
+        """
+        if chunk.total == 1:
+            return chunk.content
+
+        parts: list[str] = []
+        parts.append(
+            f"Part {chunk.index + 1} of {chunk.total}. "
+            "Process ONLY the text below the \"---\" separator.\n"
+        )
+        if chunk.context:
+            parts.append(
+                "## Context (preceding text — DO NOT translate/edit, "
+                "for continuity only):\n\n"
+                f"{chunk.context}\n\n"
+                "---\n"
+            )
+        parts.append(chunk.content)
+        return "\n".join(parts)

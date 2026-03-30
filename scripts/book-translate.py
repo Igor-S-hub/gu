@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from chunker import TextChunker  # noqa: E402
 from llm import LlmConnectionError, LlmHandler, LlmModelNotFoundError  # noqa: E402
 from paths import BASE_DIR, final_path, list_original_chapters, stage_path  # noqa: E402
 from stages import STAGE_LLM_CONFIG  # noqa: E402
@@ -113,10 +114,35 @@ def run_stage(
         return
 
     cfg = STAGE_LLM_CONFIG[stage]
-    user_prompt = cfg.build_user_prompt(volume, chapter)
 
-    print(f"  [{stage}] {volume}/{chapter} — запуск…", flush=True)
-    result = handler(user_prompt)
+    # Разбиваем вход на чанки с учётом контекстного окна
+    chunker = TextChunker(
+        num_ctx=cfg.options.get("num_ctx", 16384),
+        system_prompt=cfg.system_prompt,
+        output_ratio=cfg.output_ratio,
+    )
+    chunks = cfg.make_chunks(volume, chapter, chunker)
+
+    if len(chunks) == 1:
+        user_prompt = cfg.format_chunk_prompt(chunks[0])
+        print(f"  [{stage}] {volume}/{chapter} — запуск…", flush=True)
+        result = handler(user_prompt)
+    else:
+        print(
+            f"  [{stage}] {volume}/{chapter} — разбивка на {len(chunks)} частей",
+            flush=True,
+        )
+        results: list[str] = []
+        for chunk in chunks:
+            user_prompt = cfg.format_chunk_prompt(chunk)
+            print(
+                f"  [{stage}] {volume}/{chapter} "
+                f"часть {chunk.index + 1}/{chunk.total}…",
+                flush=True,
+            )
+            part = handler(user_prompt)
+            results.append(part)
+        result = "\n\n".join(results)
 
     if preview:
         print(result)
@@ -264,8 +290,8 @@ def main() -> None:
         sys.exit(1)
 
     try:
-        for chapter in chapters:
-            for stage in stages:
+        for stage in stages:
+            for chapter in chapters:
                 run_stage(
                     stage, volume, chapter,
                     handlers[stage], progress,

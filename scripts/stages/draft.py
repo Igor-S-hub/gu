@@ -19,6 +19,10 @@ class DraftStage(StageConfig):
         return {"temperature": 0.3, "num_ctx": 16384}
 
     @property
+    def output_ratio(self) -> float:
+        return 1.5  # CN → RU: русский текст объёмнее китайского
+
+    @property
     def system_prompt(self) -> str:
         return f"""\
 You are a professional literary translator from Chinese to Russian, \
