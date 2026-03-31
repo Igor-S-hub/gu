@@ -20,6 +20,10 @@ class LlmModelNotFoundError(RuntimeError):
     """Raised when the requested model is not available locally."""
 
 
+class LlmCjkLeakError(RuntimeError):
+    """Raised when CJK characters appear in model output during streaming."""
+
+
 class LlmHandler:
     """
     Configurable wrapper around the Ollama generate API.
@@ -140,6 +144,13 @@ class LlmHandler:
             "Try starting it manually: ollama serve"
         )
 
+    @staticmethod
+    def _token_has_cjk(token: str) -> bool:
+        return any(
+            0x4E00 <= ord(ch) <= 0x9FFF or 0x3400 <= ord(ch) <= 0x4DBF
+            for ch in token
+        )
+
     def _stream(self, payload: dict) -> str:
         resp = requests.post(self.url, json=payload, stream=True, timeout=600)
         resp.raise_for_status()
@@ -149,6 +160,12 @@ class LlmHandler:
                 continue
             chunk = json.loads(line)
             token = chunk.get("response", "")
+            if token and self._token_has_cjk(token):
+                resp.close()
+                chars_so_far = len("".join(parts))
+                raise LlmCjkLeakError(
+                    f"CJK detected in stream after {chars_so_far} chars"
+                )
             parts.append(token)
             self.on_token(token)
             if chunk.get("done"):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from chunker import Chunk, TextChunker
+from chunker import Chunk, ChunkedRequest, TextChunker
 from paths import load_glossary
 
 
@@ -47,6 +47,14 @@ class StageConfig(ABC):
         """
         return 2000
 
+    @property
+    def num_predict(self) -> int:
+        """Лимит токенов вывода для Ollama num_predict.
+
+        Зависит только от конфига этапа — не требует экземпляра TextChunker.
+        """
+        return int(self.max_chunk_tokens * self.output_ratio * TextChunker.NUM_PREDICT_MARGIN)
+
     @abstractmethod
     def build_user_prompt(self, volume: int, chapter: int) -> str: ...
 
@@ -66,27 +74,40 @@ class StageConfig(ABC):
         text = self.load_input(volume, chapter)
         return chunker.make_chunks(text)
 
+    def make_request(self, volume: int, chapter: int) -> ChunkedRequest:
+        """Создать итерируемый LLM-запрос для главы."""
+        chunker = TextChunker(
+            num_ctx=self.options.get("num_ctx", 16384),
+            system_prompt=self.system_prompt,
+            output_ratio=self.output_ratio,
+            context_paragraphs=self.context_paragraphs,
+            max_chunk_tokens=self.max_chunk_tokens,
+        )
+        chunks = self.make_chunks(volume, chapter, chunker)
+        return ChunkedRequest(chunks, self.format_chunk_prompt)
+
     def format_chunk_prompt(self, chunk: Chunk) -> str:
         """Сформировать user prompt из чанка.
 
-        Один чанк — возвращает content как есть (обратная совместимость).
-        Несколько чанков — оборачивает content контекстом и инструкциями.
+        Всегда оборачивает content инструкцией с напоминанием о языке вывода.
+        Для multi-chunk добавляет номер части и контекст.
         """
-        if chunk.total == 1:
-            return chunk.content
-
         parts: list[str] = []
-        parts.append(f"Part {chunk.index + 1} of {chunk.total}.\n")
-        if chunk.context:
-            parts.append(
-                "<context>\n"
-                "Preceding text — for continuity only. "
-                "DO NOT translate, reproduce, or reference it in your output.\n\n"
-                f"{chunk.context}\n"
-                "</context>\n\n"
-                "Process ONLY the following text:\n"
-            )
-        else:
-            parts.append("Process the following text:\n")
+
+        if chunk.total > 1:
+            parts.append(f"Part {chunk.index + 1} of {chunk.total}.\n")
+            if chunk.context:
+                parts.append(
+                    "<context>\n"
+                    "Preceding text — for continuity only. "
+                    "DO NOT translate, reproduce, or reference it in your output.\n\n"
+                    f"{chunk.context}\n"
+                    "</context>\n\n"
+                )
+
+        parts.append(
+            "Translate the following Chinese text into Russian. "
+            "Output ONLY Russian — not a single Chinese character is allowed:\n"
+        )
         parts.append(chunk.content)
         return "\n".join(parts)

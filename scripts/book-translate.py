@@ -24,8 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from chunker import TextChunker  # noqa: E402
-from llm import LlmConnectionError, LlmHandler, LlmModelNotFoundError  # noqa: E402
+from llm import LlmConnectionError, LlmCjkLeakError, LlmHandler, LlmModelNotFoundError  # noqa: E402
 from paths import BASE_DIR, final_path, list_original_chapters, stage_path  # noqa: E402
 from stages import STAGE_LLM_CONFIG  # noqa: E402
 
@@ -46,6 +45,7 @@ def setup_logging() -> None:
 
 PIPELINE = ["draft", "edit", "verify", "literary", "proofread"]
 STAGES = PIPELINE + ["full"]
+STAGE_ABBR = {"draft": "DR", "edit": "ED", "verify": "VF", "literary": "LT", "proofread": "PR"}
 
 
 # ── Progress ──────────────────────────────────────────────────────────────────
@@ -79,10 +79,10 @@ class Progress:
     def is_done(self, volume: int, chapter: int, stage: str) -> bool:
         return stage in self._data.get(str(volume), {}).get(str(chapter), [])
 
-    def volumes(self) -> list[int]:
+    def volumes(self) -> list[str]:
         return sorted(self._data, key=int)
 
-    def chapters(self, volume: int) -> list[int]:
+    def chapters(self, volume: int) -> list[str]:
         return sorted(self._data.get(str(volume), {}), key=int)
 
     def stages_done(self, volume: int, chapter: int) -> list[str]:
@@ -103,106 +103,96 @@ def output_path(stage: str, volume: int, chapter: int) -> Path:
 
 # ── Handler ───────────────────────────────────────────────────────────────────
 
-def has_cjk(text: str) -> bool:
-    """Вернуть True если в тексте есть иероглифы CJK."""
-    return any(
-        0x4E00 <= ord(ch) <= 0x9FFF
-        or 0x3400 <= ord(ch) <= 0x4DBF
-        for ch in text
-    )
-
-
-def make_handler(stage: str) -> LlmHandler:
-    cfg = STAGE_LLM_CONFIG[stage]
-    sizing_chunker = TextChunker(
-        num_ctx=cfg.options.get("num_ctx", 16384),
-        system_prompt=cfg.system_prompt,
-        output_ratio=cfg.output_ratio,
-        max_chunk_tokens=cfg.max_chunk_tokens,
-    )
-    options = {**cfg.options, "num_predict": sizing_chunker.num_predict}
-    return LlmHandler(
-        system_prompt=cfg.system_prompt,
-        model=cfg.model,
-        options=options,
-        stream=True,
-    )
-
-
 # ── Stage execution ───────────────────────────────────────────────────────────
 
-def run_stage(
-    stage: str,
-    volume: int,
-    chapter: int,
-    handler: LlmHandler,
-    progress: Progress,
-    *,
-    preview: bool = False,
-    skip_if_done: bool = True,
-) -> None:
-    if skip_if_done and progress.is_done(volume, chapter, stage):
-        print(f"  [{stage}] {volume}/{chapter} — пропуск (уже выполнено)")
-        logger.info("[%s] том %s гл %s — пропуск (уже выполнено)", stage, volume, chapter)
-        return
+_RETRY_PREFIX = (
+    "CRITICAL FAILURE: your previous attempt contained Chinese characters in the output. "
+    "Output ONLY Russian text. Not a single Chinese character is allowed.\n\n"
+)
+_MAX_RETRIES = 3
 
-    cfg = STAGE_LLM_CONFIG[stage]
 
-    # Разбиваем вход на чанки с учётом контекстного окна
-    chunker = TextChunker(
-        num_ctx=cfg.options.get("num_ctx", 16384),
-        system_prompt=cfg.system_prompt,
-        output_ratio=cfg.output_ratio,
-        context_paragraphs=cfg.context_paragraphs,
-        max_chunk_tokens=cfg.max_chunk_tokens,
-    )
-    chunks = cfg.make_chunks(volume, chapter, chunker)
+class StageRunner:
+    """Выполняет этап пайплайна. Создаётся один раз на этап, run() — для каждой главы."""
 
-    logger.info("[%s] том %s гл %s — начало (%d чанк(ов))", stage, volume, chapter, len(chunks))
-
-    if len(chunks) == 1:
-        print(f"  [{stage}] {volume}/{chapter} — запуск…", flush=True)
-        result = handler(cfg.format_chunk_prompt(chunks[0]))
-    else:
-        print(
-            f"  [{stage}] {volume}/{chapter} — разбивка на {len(chunks)} частей",
-            flush=True,
+    def __init__(self, stage: str) -> None:
+        self.stage = stage
+        self._cfg = STAGE_LLM_CONFIG[stage]
+        options = {**self._cfg.options, "num_predict": self._cfg.num_predict}
+        self._handler = LlmHandler(
+            system_prompt=self._cfg.system_prompt,
+            model=self._cfg.model,
+            options=options,
+            stream=True,
         )
-        results: list[str] = []
-        for chunk in chunks:
-            print(
-                f"  [{stage}] {volume}/{chapter} "
-                f"часть {chunk.index + 1}/{chunk.total}…",
-                flush=True,
-            )
-            logger.info(
-                "[%s] том %s гл %s — чанк %d/%d",
-                stage, volume, chapter, chunk.index + 1, chunk.total,
-            )
-            part = handler(cfg.format_chunk_prompt(chunk))
-            if has_cjk(part):
-                msg = (
-                    f"[{stage}] том {volume} гл {chapter} чанк {chunk.index + 1}"
-                    f"/{chunk.total} — WARNING: иероглифы в выводе"
-                )
+        self._volume: int = 0
+        self._chapter: int = 0
+
+    def _info(self, msg: str) -> None:
+        """Записать сообщение в консоль и в лог-файл."""
+        print(f"  [{self.stage}] vol: {self._volume} ch: {self._chapter} — {msg}", flush=True)
+        logger.info("[%s] том %s гл %s — %s", self.stage, self._volume, self._chapter, msg)
+
+    def _call_chunk(self, req) -> str:
+        chunk_sfx = f" чанк {req.index + 1}/{req.total}" if req.total > 1 else ""
+        label = f"[{self.stage}] том {self._volume} гл {self._chapter}{chunk_sfx}"
+
+        for attempt in range(_MAX_RETRIES + 1):
+            prompt = req.current() if attempt == 0 else _RETRY_PREFIX + req.current()
+            try:
+                return self._handler(prompt)
+            except LlmCjkLeakError:
+                if attempt < _MAX_RETRIES:
+                    msg = f"{label} — иероглифы в стриме, ретрай {attempt + 1}/{_MAX_RETRIES}"
+                else:
+                    msg = f"{label} — WARNING: иероглифы остались после {_MAX_RETRIES} ретраев"
                 print(f"\n  ⚠  {msg}", flush=True)
                 logger.warning(msg)
-            results.append(part)
+                if attempt >= _MAX_RETRIES:
+                    sys.exit(1)
+        return ""  # unreachable
+
+    def run(
+        self,
+        volume: int,
+        chapter: int,
+        progress: Progress,
+        *,
+        preview: bool = False,
+        skip_if_done: bool = True,
+    ) -> None:
+        self._volume = volume
+        self._chapter = chapter
+
+        if skip_if_done and progress.is_done(volume, chapter, self.stage):
+            self._info("пропуск (уже выполнено)")
+            return
+
+        request = self._cfg.make_request(volume, chapter)
+        n = len(request)
+
+        self._info("запуск…" if n == 1 else f"разбивка на {n} частей")
+
+        results: list[str] = []
+        for req in request:
+            if n > 1:
+                self._info(f"часть {req.index + 1}/{req.total}…")
+            results.append(self._call_chunk(req))
+
         result = "\n\n".join(results)
 
-    if preview:
-        print(result)
-        logger.info("[%s] том %s гл %s — preview, не сохранено", stage, volume, chapter)
-        return
+        if preview:
+            print(result)
+            self._info("preview, не сохранено")
+            return
 
-    out = output_path(stage, volume, chapter)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(result, encoding="utf-8")
-    print(f"  [{stage}] {volume}/{chapter} → {out.relative_to(BASE_DIR)}")
-    logger.info("[%s] том %s гл %s — готово → %s", stage, volume, chapter, out.relative_to(BASE_DIR))
+        out = output_path(self.stage, volume, chapter)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(result, encoding="utf-8")
+        self._info(f"готово → {out.relative_to(BASE_DIR)}")
 
-    progress.mark_done(volume, chapter, stage)
-    progress.save()
+        progress.mark_done(volume, chapter, self.stage)
+        progress.save()
 
 
 # ── Status ────────────────────────────────────────────────────────────────────
@@ -212,15 +202,14 @@ def show_status() -> None:
     if not progress.volumes():
         print("Прогресс пуст.")
         return
-    abbr = {"draft": "DR", "edit": "ED", "verify": "VF", "literary": "LT", "proofread": "PR"}
-    header = "  ".join(abbr[s] for s in PIPELINE)
+    header = "  ".join(STAGE_ABBR[s] for s in PIPELINE)
     print(f"{'Гл.':>8}  {header}")
     for vol in progress.volumes():
         print(f"Том {vol}:")
         for ch in progress.chapters(vol):
             done = progress.stages_done(vol, ch)
             marks = "  ".join(
-                f"[{abbr[s]}]" if s in done else f" {abbr[s]} " for s in PIPELINE
+                f"[{STAGE_ABBR[s]}]" if s in done else f" {STAGE_ABBR[s]} " for s in PIPELINE
             )
             print(f"  {ch:>6}:  {marks}")
 
@@ -321,8 +310,8 @@ def main() -> None:
     else:
         volume = args.vol_batch
         all_ch = list_original_chapters(volume)
-        lo = args.from_ch or all_ch[0]
-        hi = args.to_ch or all_ch[-1]
+        lo = args.from_ch if args.from_ch is not None else all_ch[0]
+        hi = args.to_ch if args.to_ch is not None else all_ch[-1]
         chapters = [c for c in all_ch if lo <= c <= hi]
 
     progress = Progress()
@@ -332,39 +321,34 @@ def main() -> None:
     if args.retry:
         skip_if_done = False
 
-    # Создаём обработчики один раз (запускает Ollama один раз)
-    try:
-        handlers = {stage: make_handler(stage) for stage in stages}
-    except (LlmConnectionError, LlmModelNotFoundError) as e:
-        logger.error("Ошибка подключения к LLM: %s", e)
+    def fatal(msg: str, e: Exception) -> None:
+        logger.error("%s: %s", msg, e)
         print(e, file=sys.stderr)
         sys.exit(1)
+
+    # Создаём раннеры один раз на этап (запускает Ollama, загружает модель)
+    try:
+        runners = {stage: StageRunner(stage) for stage in stages}
+    except (LlmConnectionError, LlmModelNotFoundError) as e:
+        fatal("Ошибка подключения к LLM", e)
 
     logger.info(
         "=== Запуск: этап(ы)=%s том=%s главы=%s..%s (%d шт) ===",
         "+".join(stages), volume, chapters[0], chapters[-1], len(chapters),
     )
     try:
-        for stage in stages:
+        for stage, runner in runners.items():
             logger.info("--- Этап [%s] том %s: начало ---", stage, volume)
             for chapter in chapters:
                 logger.info("Глава %s том %s — начало", chapter, volume)
-                run_stage(
-                    stage, volume, chapter,
-                    handlers[stage], progress,
-                    preview=args.preview,
-                    skip_if_done=skip_if_done,
-                )
+                runner.run(volume, chapter, progress,
+                           preview=args.preview, skip_if_done=skip_if_done)
                 logger.info("Глава %s том %s — конец", chapter, volume)
             logger.info("--- Этап [%s] том %s: конец ---", stage, volume)
     except (LlmConnectionError, LlmModelNotFoundError) as e:
-        logger.error("Ошибка LLM во время обработки: %s", e)
-        print(e, file=sys.stderr)
-        sys.exit(1)
+        fatal("Ошибка LLM во время обработки", e)
     except FileNotFoundError as e:
-        logger.error("Файл не найден: %s", e)
-        print(e, file=sys.stderr)
-        sys.exit(1)
+        fatal("Файл не найден", e)
     logger.info("=== Завершено: этап(ы)=%s том=%s ===", "+".join(stages), volume)
 
 

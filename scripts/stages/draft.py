@@ -20,7 +20,7 @@ class DraftStage(StageConfig):
 
     @property
     def output_ratio(self) -> float:
-        return 1.5  # CN → RU: русский текст объёмнее китайского
+        return 2.0  # CN → RU: ~2× CJK-символов → ~2× RU-символов → при CHARS_PER_TOKEN_CYRILLIC=1.5 даёт ratio=2.0
 
     @property
     def context_paragraphs(self) -> int | None:

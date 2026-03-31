@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 
@@ -43,7 +44,7 @@ class TextChunker:
     DEFAULT_OUTPUT_RATIO = 1.5       # Ожидаемое соотношение выход/вход
     NUM_PREDICT_MARGIN = 1.2         # Запас +20 % для num_predict
     CHARS_PER_TOKEN_CJK = 1.5       # ≈ 1.5 символа на токен для CJK
-    CHARS_PER_TOKEN_CYRILLIC = 2.0  # ≈ 2 символа на токен для кириллицы
+    CHARS_PER_TOKEN_CYRILLIC = 1.5  # ≈ 1.5 символа на токен для кириллицы (qwen2.5)
     CHARS_PER_TOKEN_LATIN = 4.0     # ≈ 4 символа на токен для латиницы
 
     def __init__(
@@ -224,3 +225,51 @@ class TextChunker:
         for c in chunks:
             c.total = len(chunks)
         return chunks
+
+
+class ChunkedRequest:
+    """Итерируемый LLM-запрос: инкапсулирует чанки и форматирование промптов.
+
+    current() возвращает форматированный user-prompt для текущего чанка
+    без продвижения — позволяет повторить запрос при ошибке (retry).
+    __next__() продвигает к следующему чанку и возвращает self.
+
+    Использование:
+        request = ChunkedRequest(chunks, formatter)
+        for req in request:
+            result = llm(req.current())               # нормальный запрос
+            result = llm(retry_prefix + req.current()) # retry
+    """
+
+    def __init__(
+        self,
+        chunks: list[Chunk],
+        formatter: Callable[[Chunk], str],
+    ) -> None:
+        self._chunks = chunks
+        self._formatter = formatter
+        self._index: int = -1
+
+    def __len__(self) -> int:
+        return len(self._chunks)
+
+    def __iter__(self) -> Iterator[ChunkedRequest]:
+        return self
+
+    def __next__(self) -> ChunkedRequest:
+        self._index += 1
+        if self._index >= len(self._chunks):
+            raise StopIteration
+        return self
+
+    @property
+    def index(self) -> int:
+        return self._index
+
+    @property
+    def total(self) -> int:
+        return len(self._chunks)
+
+    def current(self) -> str:
+        """Форматированный user-prompt для текущего чанка."""
+        return self._formatter(self._chunks[self._index])
