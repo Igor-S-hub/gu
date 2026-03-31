@@ -29,9 +29,23 @@ class StageConfig(ABC):
         """Ожидаемое соотношение выход/вход для расчёта бюджета чанков.
 
         По умолчанию 1.0 (RU → RU). Переопределить в этапах
-        с другим соотношением (напр. draft: CN → RU ≈ 1.5).
+        с другим соотношением (напр. draft: CN → RU ≈ 2.0).
         """
         return 1.0
+
+    @property
+    def context_paragraphs(self) -> int | None:
+        """Абзацев контекста из предыдущего чанка (None = default TextChunker = 3)."""
+        return None
+
+    @property
+    def max_chunk_tokens(self) -> int:
+        """Жёсткий лимит токенов контента чанка для контроля качества.
+
+        Определяется в каждом этапе исходя из модели и задачи.
+        Правило: чем ближе к 1000 — тем лучше фокус модели, но больше чанков.
+        """
+        return 2000
 
     @abstractmethod
     def build_user_prompt(self, volume: int, chapter: int) -> str: ...

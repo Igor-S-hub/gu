@@ -39,8 +39,9 @@ class TextChunker:
 
     # ── Конфигурируемые константы ────────────────────────────────────────────
     CONTEXT_PARAGRAPHS = 3           # Абзацев контекста из предыдущего чанка
-    SAFETY_MARGIN = 0.2             # Запас контекстного окна (20 %)
+    SAFETY_MARGIN = 0.15             # Запас на погрешность оценки токенов (~15 %)
     DEFAULT_OUTPUT_RATIO = 1.5       # Ожидаемое соотношение выход/вход
+    NUM_PREDICT_MARGIN = 1.2         # Запас +20 % для num_predict
     CHARS_PER_TOKEN_CJK = 1.5       # ≈ 1.5 символа на токен для CJK
     CHARS_PER_TOKEN_CYRILLIC = 2.0  # ≈ 2 символа на токен для кириллицы
     CHARS_PER_TOKEN_LATIN = 4.0     # ≈ 4 символа на токен для латиницы
@@ -52,6 +53,7 @@ class TextChunker:
         *,
         output_ratio: float | None = None,
         context_paragraphs: int | None = None,
+        max_chunk_tokens: int | None = None,
     ) -> None:
         self.num_ctx = num_ctx
         self.output_ratio = (
@@ -61,6 +63,7 @@ class TextChunker:
             context_paragraphs if context_paragraphs is not None
             else self.CONTEXT_PARAGRAPHS
         )
+        self.max_chunk_tokens = max_chunk_tokens
         self._system_tokens = self.estimate_tokens(system_prompt)
 
     # ── Оценка токенов ───────────────────────────────────────────────────────
@@ -95,6 +98,15 @@ class TextChunker:
         )
         return max(int(tokens), 1)
 
+    @property
+    def num_predict(self) -> int:
+        """Лимит токенов вывода для Ollama num_predict.
+
+        Вычисляется как max_chunk_tokens × output_ratio × NUM_PREDICT_MARGIN.
+        Гарантирует, что модель остановится не позже ожидаемого вывода + запас.
+        """
+        return int(self.max_chunk_tokens * self.output_ratio * self.NUM_PREDICT_MARGIN)
+
     # ── Разбивка на абзацы ───────────────────────────────────────────────────
 
     @staticmethod
@@ -108,10 +120,15 @@ class TextChunker:
         """Максимум токенов контента при заданном объёме контекста.
 
         Формула: (usable − system − context) / (1 + output_ratio)
+        Если задан max_chunk_tokens — применяется как дополнительный верхний предел
+        (контроль размера чанка для качества, независимо от объёма контекстного окна).
         """
         usable = int(self.num_ctx * (1 - self.SAFETY_MARGIN))
         remaining = usable - self._system_tokens - context_tokens
-        return max(int(remaining / (1 + self.output_ratio)), 0)
+        budget = max(int(remaining / (1 + self.output_ratio)), 0)
+        if self.max_chunk_tokens is not None:
+            budget = min(budget, self.max_chunk_tokens)
+        return budget
 
     @staticmethod
     def _distribute_evenly(

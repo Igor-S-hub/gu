@@ -5,7 +5,6 @@
 Контекст: 16384 — глава + системный промпт + вывод.
 """
 
-from chunker import TextChunker, Chunk
 from paths import original_path, read_input
 from stages.base import StageConfig
 
@@ -22,6 +21,14 @@ class DraftStage(StageConfig):
     @property
     def output_ratio(self) -> float:
         return 1.5  # CN → RU: русский текст объёмнее китайского
+
+    @property
+    def context_paragraphs(self) -> int | None:
+        return 0  # без контекста: китайский контекст загрязняет вывод
+
+    @property
+    def max_chunk_tokens(self) -> int | None:
+        return 1000  # ~1000 CJK-токенов на чанк — оптимальный диапазон для качества
 
     @property
     def system_prompt(self) -> str:
@@ -83,19 +90,6 @@ This includes 的, 了, 是, 在, 不 — any Chinese character is a critical fa
 
 Output ONLY the Russian translation. No source text, no notes, no commentary.\
 """
-
-    def make_chunks(self, volume: int, chapter: int, chunker: TextChunker) -> list[Chunk]:
-        """Для draft context_paragraphs=0: китайский контекст загрязняет вывод."""
-        text = self.build_user_prompt(volume, chapter)
-        no_ctx_chunker = TextChunker(
-            num_ctx=chunker.num_ctx,
-            system_prompt="",  # уже учтён в chunker._system_tokens
-            output_ratio=self.output_ratio,
-            context_paragraphs=0,
-        )
-        # Сохраняем system_tokens из оригинального chunker
-        no_ctx_chunker._system_tokens = chunker._system_tokens
-        return no_ctx_chunker.make_chunks(text)
 
     def build_user_prompt(self, volume: int, chapter: int) -> str:
         return read_input(original_path(volume, chapter))

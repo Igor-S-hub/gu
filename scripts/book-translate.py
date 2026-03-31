@@ -114,10 +114,17 @@ def has_cjk(text: str) -> bool:
 
 def make_handler(stage: str) -> LlmHandler:
     cfg = STAGE_LLM_CONFIG[stage]
+    sizing_chunker = TextChunker(
+        num_ctx=cfg.options.get("num_ctx", 16384),
+        system_prompt=cfg.system_prompt,
+        output_ratio=cfg.output_ratio,
+        max_chunk_tokens=cfg.max_chunk_tokens,
+    )
+    options = {**cfg.options, "num_predict": sizing_chunker.num_predict}
     return LlmHandler(
         system_prompt=cfg.system_prompt,
         model=cfg.model,
-        options=cfg.options,
+        options=options,
         stream=True,
     )
 
@@ -146,15 +153,16 @@ def run_stage(
         num_ctx=cfg.options.get("num_ctx", 16384),
         system_prompt=cfg.system_prompt,
         output_ratio=cfg.output_ratio,
+        context_paragraphs=cfg.context_paragraphs,
+        max_chunk_tokens=cfg.max_chunk_tokens,
     )
     chunks = cfg.make_chunks(volume, chapter, chunker)
 
     logger.info("[%s] том %s гл %s — начало (%d чанк(ов))", stage, volume, chapter, len(chunks))
 
     if len(chunks) == 1:
-        user_prompt = cfg.format_chunk_prompt(chunks[0])
         print(f"  [{stage}] {volume}/{chapter} — запуск…", flush=True)
-        result = handler(user_prompt)
+        result = handler(cfg.format_chunk_prompt(chunks[0]))
     else:
         print(
             f"  [{stage}] {volume}/{chapter} — разбивка на {len(chunks)} частей",
@@ -162,7 +170,6 @@ def run_stage(
         )
         results: list[str] = []
         for chunk in chunks:
-            user_prompt = cfg.format_chunk_prompt(chunk)
             print(
                 f"  [{stage}] {volume}/{chapter} "
                 f"часть {chunk.index + 1}/{chunk.total}…",
@@ -172,7 +179,7 @@ def run_stage(
                 "[%s] том %s гл %s — чанк %d/%d",
                 stage, volume, chapter, chunk.index + 1, chunk.total,
             )
-            part = handler(user_prompt)
+            part = handler(cfg.format_chunk_prompt(chunk))
             if has_cjk(part):
                 msg = (
                     f"[{stage}] том {volume} гл {chapter} чанк {chunk.index + 1}"
