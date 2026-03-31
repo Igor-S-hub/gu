@@ -62,16 +62,17 @@ class StageConfig(ABC):
             return chunk.content
 
         parts: list[str] = []
-        parts.append(
-            f"Part {chunk.index + 1} of {chunk.total}. "
-            "Process ONLY the text below the \"---\" separator.\n"
-        )
+        parts.append(f"Part {chunk.index + 1} of {chunk.total}.\n")
         if chunk.context:
             parts.append(
-                "## Context (preceding text — DO NOT translate/edit, "
-                "for continuity only):\n\n"
-                f"{chunk.context}\n\n"
-                "---\n"
+                "<context>\n"
+                "Preceding text — for continuity only. "
+                "DO NOT translate, reproduce, or reference it in your output.\n\n"
+                f"{chunk.context}\n"
+                "</context>\n\n"
+                "Process ONLY the following text:\n"
             )
+        else:
+            parts.append("Process the following text:\n")
         parts.append(chunk.content)
         return "\n".join(parts)

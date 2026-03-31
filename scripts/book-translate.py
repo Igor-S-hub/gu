@@ -103,6 +103,15 @@ def output_path(stage: str, volume: int, chapter: int) -> Path:
 
 # ── Handler ───────────────────────────────────────────────────────────────────
 
+def has_cjk(text: str) -> bool:
+    """Вернуть True если в тексте есть иероглифы CJK."""
+    return any(
+        0x4E00 <= ord(ch) <= 0x9FFF
+        or 0x3400 <= ord(ch) <= 0x4DBF
+        for ch in text
+    )
+
+
 def make_handler(stage: str) -> LlmHandler:
     cfg = STAGE_LLM_CONFIG[stage]
     return LlmHandler(
@@ -164,6 +173,13 @@ def run_stage(
                 stage, volume, chapter, chunk.index + 1, chunk.total,
             )
             part = handler(user_prompt)
+            if has_cjk(part):
+                msg = (
+                    f"[{stage}] том {volume} гл {chapter} чанк {chunk.index + 1}"
+                    f"/{chunk.total} — WARNING: иероглифы в выводе"
+                )
+                print(f"\n  ⚠  {msg}", flush=True)
+                logger.warning(msg)
             results.append(part)
         result = "\n\n".join(results)
 
