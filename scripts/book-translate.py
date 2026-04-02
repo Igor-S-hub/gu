@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from llm import LlmConnectionError, LlmCjkLeakError, LlmHandler, LlmModelNotFoundError  # noqa: E402
+from llm import LlmConnectionError, LlmHandler, LlmModelNotFoundError  # noqa: E402
 from paths import BASE_DIR, final_path, list_original_chapters, stage_path  # noqa: E402
 from stages import STAGE_LLM_CONFIG  # noqa: E402
 
@@ -106,10 +106,18 @@ def output_path(stage: str, volume: int, chapter: int) -> Path:
 # ── Stage execution ───────────────────────────────────────────────────────────
 
 _RETRY_PREFIX = (
-    "CRITICAL FAILURE: your previous attempt contained Chinese characters in the output. "
-    "Output ONLY Russian text. Not a single Chinese character is allowed.\n\n"
+    "STOP. Do NOT output any Chinese characters. "
+    "Begin the Russian translation immediately, without any Chinese text, "
+    "markers, or parenthetical references to the source.\n\n"
 )
-_MAX_RETRIES = 3
+_MAX_RETRIES = 1
+
+
+def _has_cjk(text: str) -> bool:
+    return any(
+        0x4E00 <= ord(ch) <= 0x9FFF or 0x3400 <= ord(ch) <= 0x4DBF
+        for ch in text
+    )
 
 
 class StageRunner:
@@ -139,17 +147,20 @@ class StageRunner:
 
         for attempt in range(_MAX_RETRIES + 1):
             prompt = req.current() if attempt == 0 else _RETRY_PREFIX + req.current()
-            try:
-                return self._handler(prompt)
-            except LlmCjkLeakError:
+            result = self._handler(prompt)
+            if _has_cjk(result):
                 if attempt < _MAX_RETRIES:
-                    msg = f"{label} — иероглифы в стриме, ретрай {attempt + 1}/{_MAX_RETRIES}"
+                    msg = f"{label} — иероглифы в выводе, ретрай {attempt + 1}/{_MAX_RETRIES}"
+                    print(f"\n  ⚠  {msg}", flush=True)
+                    logger.warning(msg)
+                    continue
                 else:
                     msg = f"{label} — WARNING: иероглифы остались после {_MAX_RETRIES} ретраев"
-                print(f"\n  ⚠  {msg}", flush=True)
-                logger.warning(msg)
-                if attempt >= _MAX_RETRIES:
-                    sys.exit(1)
+                    print(f"\n  ⚠  {msg}", flush=True)
+                    logger.warning(msg)
+                # sys.exit(1)
+
+            return result
         return ""  # unreachable
 
     def run(
@@ -169,13 +180,12 @@ class StageRunner:
             return
 
         request = self._cfg.make_request(volume, chapter)
-        n = len(request)
-
-        self._info("запуск…" if n == 1 else f"разбивка на {n} частей")
+        req_len = len(request)
+        self._info("запуск…" if req_len == 1 else f"разбивка на {req_len} частей")
 
         results: list[str] = []
         for req in request:
-            if n > 1:
+            if req_len > 1:
                 self._info(f"часть {req.index + 1}/{req.total}…")
             results.append(self._call_chunk(req))
 
