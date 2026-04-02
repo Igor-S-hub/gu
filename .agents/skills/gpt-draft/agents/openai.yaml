@@ -1,4 +1,0 @@
-interface:
-  display_name: "GPT Draft"
-  short_description: "Run source-faithful CN->RU draft translation for one chapter"
-  default_prompt: "Use $gpt-draft for a specific volume and chapter, reading the original and glossary, preserving quantities and scale exactly, and saving only the result to gpt/stages/draft."

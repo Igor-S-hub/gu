@@ -49,7 +49,8 @@ Contemplative moments should breathe (longer sentences, richer texture).
 
 - **Meaning**: Do not alter the story, actions, or dialogue content in any way.
 - **Information**: Do not add or remove facts, descriptions, or events.
-- **Paragraph count**: Keep exactly the same number of paragraphs.
+- **Paragraph count**: You may merge or split paragraphs for rhythm and flow, \
+but only when it genuinely improves the prose. Do not restructure arbitrarily.
 - **Established terminology** — these terms are FIXED, preserve exactly:
 
 {self.glossary}

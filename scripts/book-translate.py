@@ -347,10 +347,10 @@ def main() -> None:
         "+".join(stages), volume, chapters[0], chapters[-1], len(chapters),
     )
     try:
-        for stage, runner in runners.items():
-            logger.info("--- Этап [%s] том %s: начало ---", stage, volume)
-            for chapter in chapters:
-                logger.info("Глава %s том %s — начало", chapter, volume)
+        for chapter in chapters:
+            logger.info("Глава %s том %s — начало", chapter, volume)
+            for stage, runner in runners.items():
+                logger.info("--- Этап [%s] том %s: начало ---", stage, volume)
                 runner.run(volume, chapter, progress,
                            preview=args.preview, skip_if_done=skip_if_done)
                 logger.info("Глава %s том %s — конец", chapter, volume)

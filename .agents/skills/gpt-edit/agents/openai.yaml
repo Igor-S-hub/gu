@@ -1,4 +1,0 @@
-interface:
-  display_name: "GPT Edit"
-  short_description: "Run Russian self-edit for one chapter"
-  default_prompt: "Use $gpt-edit for a specific volume and chapter, reading the draft from gpt/stages/draft and saving only the edited text to gpt/stages/edit."

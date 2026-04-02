@@ -114,28 +114,25 @@ Output ONLY the Russian translation. No source text, no notes, no commentary.\
             parts.append(f"Part {chunk.index + 1} of {chunk.total}.\n\n")
             if chunk.context:
                 parts.append(
-                    "<context>\n"
-                    "Preceding translation — for continuity only. "
-                    "DO NOT reproduce or quote the source Chinese text.\n\n"
+                    "=== PRECEDING TRANSLATION (for continuity only — do not quote or reproduce) ===\n"
                     f"{chunk.context}\n"
-                    "</context>\n\n"
+                    "=== END PRECEDING TRANSLATION ===\n\n"
                 )
 
         parts.append(
             "Use EXACTLY the translations in the glossary below. "
             "For any term absent — transliterate phonetically into Cyrillic.\n\n"
-            f"<glossary>\n{self.glossary}\n</glossary>\n\n"
+            f"=== GLOSSARY ===\n{self.glossary}\n=== END GLOSSARY ===\n\n"
         )
         parts.append(
-            "REMINDER: The Chinese characters above are reference keys inside the glossary ONLY. "
-            "Your output must be 100% Russian — ZERO Chinese characters.\n\n"
-            "Translate ALL text in <source> into Russian. "
-            "Every character of Chinese must become Russian or Cyrillic transliteration — "
-            "if a phrase is unclear or redundant, render it as best you can. "
-            "NEVER echo the source:\n\n<source>\n"
+            "REMINDER: Chinese characters above are glossary reference keys ONLY — "
+            "your output must be 100% Russian, ZERO Chinese characters.\n\n"
+            "Translate the following Chinese text into Russian. "
+            "Translate every word, every sentence, every paragraph — "
+            "nothing may be skipped, echoed, or left in Chinese. "
+            "If a phrase is unclear or redundant, render it as best you can:\n\n"
         )
         parts.append(chunk.content)
-        parts.append("\n</source>")
         return "".join(parts)
 
     def build_user_prompt(self, volume: int, chapter: int) -> str:

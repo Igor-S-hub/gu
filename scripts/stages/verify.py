@@ -56,7 +56,9 @@ EVERY discrepancy. You are pedantic, meticulous, and trust nothing on faith.
 
 ## Rules
 
-1. Go paragraph by paragraph. Original and translation must match 1:1 in content.
+1. All meaning from the original must be present in the translation. Paragraph merging \
+or splitting by the editor is acceptable — do NOT restore the original paragraph structure. \
+Only flag content that is missing, distorted, or fabricated.
 2. If you find an error — fix it directly in the text.
 3. Do NOT alter style or phrasing when the meaning is correct. Style is not your job.
 4. Do NOT leave any Chinese characters in the output.
@@ -94,28 +96,14 @@ No explanations, no change log — only the corrected text.\
         if chunker.estimate_tokens(combined) <= chunker.content_budget():
             return [Chunk(content=combined, context="", index=0, total=1)]
 
-        # Если абзацы не выровнены — предупреждаем модель и чанкуем как есть
+        # Если абзацы не выровнены — логируем, но не требуем откатить (это редакторские решения)
         if len(orig_paras) != len(trans_paras):
-            print(
-                f"  [verify] ⚠ Расхождение абзацев: "
-                f"оригинал {len(orig_paras)}, перевод {len(trans_paras)}",
-                file=sys.stderr,
-            )
-            logger.warning(
-                "[verify] том %s гл %s — расхождение абзацев: оригинал %d, перевод %d",
+            logger.info(
+                "[verify] том %s гл %s — абзацев в оригинале %d, в переводе %d "
+                "(редакторские изменения структуры — норма)",
                 volume, chapter, len(orig_paras), len(trans_paras),
             )
-            warning = (
-                "⚠ PARAGRAPH COUNT MISMATCH: "
-                f"original has {len(orig_paras)} paragraphs, "
-                f"translation has {len(trans_paras)} paragraphs.\n"
-                "The translation has LOST or MERGED paragraphs. "
-                "You MUST restore 1:1 paragraph correspondence with the original "
-                "in addition to verifying content accuracy.\n\n"
-            )
             chunks = chunker.make_chunks(combined)
-            for c in chunks:
-                c.content = warning + c.content
             return chunks
 
         # Paired even distribution
@@ -187,5 +175,6 @@ No explanations, no change log — only the corrected text.\
                 f"{chunk.context}\n\n"
                 "---\n"
             )
+        parts.append("\n\nOUTPUT ONLY THE CORRECTED TEXT BELOW, WITHOUT REPEATING THE CONTEXT:\n\n---\n")
         parts.append(chunk.content)
         return "\n".join(parts)

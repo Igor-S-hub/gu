@@ -46,8 +46,11 @@ Cross-check every name against the glossary.
 
 6. **Term consistency**: The SAME cultivation/world term must appear the same way every time.
 
-7. **Gender agreement**: Russian adjectives, past-tense verbs, and pronouns must agree \
-in gender and number with their referents.
+7. **Case agreement**: Nouns and their dependents must agree in case. \
+Pay special attention to: genitive chains (владелец меча — не владелец мечу), \
+prepositional phrases (согласно правилу — not согласно правила), \
+verbs with fixed case government (управлять чем — not управлять что). \
+Also check gender and number agreement of adjectives, past-tense verbs, and pronouns.
 
 8. **Dropped words**: Catch missing prepositions, conjunctions, or garbled sentences \
 that may have resulted from LLM generation artifacts.
