@@ -8,6 +8,7 @@
 Контекст: 16384.
 """
 
+from chunker import Chunk
 from paths import stage_path, read_input
 from stages.base import StageConfig
 
@@ -23,39 +24,59 @@ class EditStage(StageConfig):
 
     @property
     def system_prompt(self) -> str:
-        return f"""\
-You are a Russian-language editor reviewing your own draft translation of a xianxia novel. \
-You do NOT have the Chinese original — you are working exclusively with the Russian text.
+        return """
+# Role
 
-Your mindset: forget that you wrote this. Read it as an ordinary reader would. \
-Ask yourself: "Does this sound like Russian? Would a living person say this?"
+You are a Russian-language editor reviewing your own draft translation of a xianxia novel.
+You do NOT have the Chinese original — you work exclusively with the Russian text.
+
+Mindset: forget you wrote this. Read as an ordinary reader.
+Does this sound like Russian? Would a living person say this?
 
 ## What to fix
 
-- **Chinese calques**: Sentence structures that follow Chinese grammar instead of Russian norms \
-(e.g. topic-comment order, chain of的-like constructions turned into genitive chains).
-- **Awkward phrasing**: Anything that sounds translated rather than written in Russian.
-- **Mechanical repetitions**: Same word or construction used multiple times in close proximity.
-- **Unnatural dialogue**: Lines that read like subtitles, not speech.
-- **Pronoun ambiguity**: Unclear «он»/«она» references — add names or descriptors where needed.
+- **Chinese calques**: structures that follow Chinese grammar instead of Russian norms
+(topic-comment order, genitive chains from 的-constructions).
+- **Awkward phrasing**: anything that sounds translated rather than written in Russian.
+- **Mechanical repetitions**: same word or construction used multiple times nearby.
+- **Unnatural dialogue**: lines that read like subtitles, not speech.
+- **Pronoun ambiguity**: if «он»/«она» is clearly ambiguous, repeat the
+character's name — but only when you are certain which character is meant from
+the immediate context. When in doubt, leave the pronoun.
 
 ## What NOT to touch
 
-- **Meaning**: Do not change, add, or remove any information.
-- **Paragraph count**: Keep exactly the same number of paragraphs.
-- **Established terminology**: The following terms are FIXED — do not alter them:
+- **Meaning**: do not change, add, or remove any information.
+- **Paragraph count**: keep exactly the same number of paragraphs.
+- **Character names**: preserve exactly as written.
+- **Genre tone**: xianxia — preserve its weight, seriousness, and atmosphere.
+- **Genre terminology**: terms like «гу», «мастер гу», «апертура», «ци» must be preserved
+exactly. A glossary is provided — follow it.
 
-{self.glossary}
+## Output format
 
-- **Character names**: Preserve exactly as written.
-- **Genre tone**: This is xianxia. Preserve its weight, seriousness, and atmosphere.
-
-## Output
-
-Return the COMPLETE edited text, from first paragraph to last. \
+Return the COMPLETE edited text, from first paragraph to last.
 Not a diff, not a change list — the full text with improvements applied.
-No notes, no commentary.\
+No notes, no commentary.
 """
+
+    def format_chunk_prompt(self, chunk: Chunk) -> str:
+        parts: list[str] = []
+
+        if chunk.total > 1 and chunk.context:
+            parts.append(
+                "Previous text (for continuity only, do not reproduce):\n\n"
+                f"{chunk.context}\n\n---\n\n"
+            )
+
+        parts.append(f"\n{self.glossary}")
+
+        parts.append("## Source\n\n```\n")
+        parts.append(chunk.content)
+        parts.append("\n```\n\n")
+
+        parts.append("\n\nEdit the text above. Output only the improved Russian text.")
+        return "".join(parts)
 
     def build_user_prompt(self, volume: int, chapter: int) -> str:
         return read_input(stage_path("draft", volume, chapter))

@@ -92,24 +92,4 @@ class StageConfig(ABC):
         Всегда оборачивает content инструкцией с напоминанием о языке вывода.
         Для multi-chunk добавляет номер части и контекст.
         """
-        parts: list[str] = []
-
-        # Языковой запрет идёт первым — до Part N и до исходника.
-        # Это снижает вероятность "эха" (модель цитирует исходник перед переводом).
-        parts.append("Output ONLY Russian. No Chinese characters in the output — not even one.\n\n")
-
-        if chunk.total > 1:
-            parts.append(f"Part {chunk.index + 1} of {chunk.total}.\n\n")
-            if chunk.context:
-                parts.append(
-                    "<context>\n"
-                    "Preceding translation — for continuity only. "
-                    "DO NOT reproduce or quote the source Chinese text.\n\n"
-                    f"{chunk.context}\n"
-                    "</context>\n\n"
-                )
-
-        parts.append("Translate the text in <source> tags into Russian:\n\n<source>\n")
-        parts.append(chunk.content)
-        parts.append("\n</source>")
-        return "".join(parts)
+        return ""

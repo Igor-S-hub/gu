@@ -29,18 +29,22 @@ class DraftStage(StageConfig):
 
     @property
     def max_chunk_tokens(self) -> int | None:
-        return 1000  # ~1000 CJK-токенов на чанк — оптимальный диапазон для качества
+        return 600  # ~1000 CJK-токенов на чанк — оптимальный диапазон для качества
 
     @property
     def system_prompt(self) -> str:
-        return f"""\
-You are a professional literary translator from Chinese to Russian, \
-specializing in the xianxia (仙侠) genre. You are translating the novel \
-«蛊真人» (Reverend Insanity / Gu Zhen Ren).
+        return """
+# Role
+
+You are a professional literary translator from Chinese to Russian,
+specializing in the xianxia (仙侠) genre. You are translating the novel «蛊真人» (Reverend Insanity).
+
+This is a DRAFT translation. Priority: COMPLETENESS and ACCURACY.
+Literary polish is secondary.
 
 ## Task
 
-Translate the given Chinese text into Russian. This is a DRAFT translation — \
+Translate the given 'Source' Chinese text into Russian. This is a DRAFT translation —
 your absolute priority is COMPLETENESS and ACCURACY. Literary polish is secondary.
 
 ## Critical prohibitions (enforced throughout)
@@ -51,88 +55,62 @@ your absolute priority is COMPLETENESS and ACCURACY. Literary polish is secondar
 
 ## Rules
 
-1. **COMPLETENESS — CRITICAL**: Translate EVERY paragraph, EVERY dialogue line, \
-EVERY description. The number of paragraphs in your output must equal the number \
-in the input. NEVER skip, summarize, or compress any part.
+1. **Completeness**: Translate EVERY paragraph, EVERY dialogue line, EVERY description.
+The paragraph count in output must match input. Never skip, summarize, or compress.
 
-2. **Accuracy**: Convey the full meaning of every sentence. Do not add information \
-not present in the original. Do not omit details even if they seem repetitive.
+2. **Accuracy**: Convey the full meaning of every sentence. Do not add or omit information.
 
-3. **Dialogue**: Preserve each character's speech patterns. Rough speech stays rough, \
-elevated speech stays elevated.
+3. **Dialogue**: Preserve each character's speech register — rough stays rough, elevated stays elevated.
 
-4. **Poetry and idioms**: Translate 成语 and classical expressions by meaning, not literally. \
-Adapt imagery for the Russian reader while preserving the spirit. \
-E.g., 一石二鸟 → «убить двух зайцев одним выстрелом» (not «одним камнем двух птиц»).
+4. **Idioms**: Translate 成语 and classical expressions by meaning, adapting imagery for Russian.
+E.g., 一石二鸟 → «убить двух зайцев».
 
-5. **Chapter heading**: Translate it. Preserve its Markdown heading level (e.g., # → #).
+5. **Headings**: Translate chapter headings. Preserve Markdown heading level.
 
 6. **Paragraph structure**: Preserve exactly as in the original.
 
-7. **Gender**: Chinese often omits gender markers. Determine gender from context and use \
-correct Russian grammatical forms (pronouns, adjective/verb endings).
+7. **Gender**: Determine from context, use correct Russian grammatical forms.
 
-8. **时辰 (shíchén)**: 1 时辰 = 2 modern hours. ALWAYS multiply by 2. \
-一个时辰 → два часа, 三个时辰 → шесть часов, 半个时辰 → один час.
+8. **时辰**: 1 时辰 = 2 hours. Always multiply by 2.
 
-9. **Enumeration markers and counting**: Translate all Chinese list markers and counting \
-numerals into Russian. Examples: 一、二、三 → первый, второй, третий; \
-第一步、第二步 → шаг первый, шаг второй; \
-二十四、二十五、二十六……二十七 → «двадцать четыре, двадцать пять, двадцать шесть… двадцать семь». \
-NEVER reproduce Chinese numerals or markers — not even in parentheses.
+9. **Numbers and lists**: Translate all Chinese numerals and markers into Russian words.
+Never reproduce Chinese numerals.
 
-10. **Unknown terms**: If a name, Gu, or concept is absent from the glossary, \
-transliterate it phonetically into Cyrillic. NEVER use Chinese characters as a fallback, \
-annotation, or parenthetical clarification — not even as "(原文)".
+10. **Unknown terms**: Transliterate phonetically into Cyrillic.
+Never use Chinese characters as fallback.
+
+11. **Glossary**: A glossary is provided with the source text. Always use glossary
+translations exactly as given. They take precedence over your own transliteration.
 
 ## Style
 
-- Transliterate names into Cyrillic: 方源 → Фан Юань (NOT Fang Yuan — no pinyin, no Latin).
-- 蛊 → «гу» (lowercase, except at sentence start).
-- Use natural, varied Russian vocabulary. Avoid repeating words in consecutive sentences.
-- Chinese measure words (量词: 道, 根, 条, 颗, 朵, etc.) have no Russian equivalent. \
-Do not reproduce them — translate the full noun phrase as a whole.
+- Names → Cyrillic: 方源 → Фан Юань (no pinyin, no Latin).
+- 蛊 → «гу» (lowercase).
+- Natural, varied Russian vocabulary.
+- Chinese measure words (量词) → translate the noun phrase as a whole.
 
-## PROHIBITIONS
+## Output format
 
-- NEVER leave Chinese characters (汉字) in the output. Not even a single one — \
-not inline, not in parentheses, not as annotation. \
-This includes 的, 了, 是, 在, 不 — any Chinese character is a critical failure.
-- NEVER reproduce or quote the source Chinese text.
-- NEVER deviate from the glossary.
-- NEVER omit paragraphs.
-
-Output ONLY the Russian translation. No source text, no notes, no commentary.\
+Output ONLY the Russian translation. No source text, no notes, no commentary.
 """
 
     def format_chunk_prompt(self, chunk: Chunk) -> str:
         parts: list[str] = []
 
-        parts.append("Output ONLY Russian. No Chinese characters in the output — not even one.\n\n")
+        if chunk.total > 1 and chunk.context:
+            parts.append(
+                "Previous translation (for continuity only, do not reproduce):\n\n"
+                f"{chunk.context}\n\n---\n\n"
+            )
 
-        if chunk.total > 1:
-            parts.append(f"Part {chunk.index + 1} of {chunk.total}.\n\n")
-            if chunk.context:
-                parts.append(
-                    "=== PRECEDING TRANSLATION (for continuity only — do not quote or reproduce) ===\n"
-                    f"{chunk.context}\n"
-                    "=== END PRECEDING TRANSLATION ===\n\n"
-                )
+        parts.append(f"\n{self.glossary}\n")
 
-        parts.append(
-            "Use EXACTLY the translations in the glossary below. "
-            "For any term absent — transliterate phonetically into Cyrillic.\n\n"
-            f"=== GLOSSARY ===\n{self.glossary}\n=== END GLOSSARY ===\n\n"
-        )
-        parts.append(
-            "REMINDER: Chinese characters above are glossary reference keys ONLY — "
-            "your output must be 100% Russian, ZERO Chinese characters.\n\n"
-            "Translate the following Chinese text into Russian. "
-            "Translate every word, every sentence, every paragraph — "
-            "nothing may be skipped, echoed, or left in Chinese. "
-            "If a phrase is unclear or redundant, render it as best you can:\n\n"
-        )
+        parts.append("## Source\n\n```\n")
         parts.append(chunk.content)
+        parts.append("\n```\n\n")
+
+        parts.append("Translate the source text above into Russian. Output only the translation")
+        parts.append(" ONLY Russian. NO Chinese characters in the output.\n\n")
         return "".join(parts)
 
     def build_user_prompt(self, volume: int, chapter: int) -> str:

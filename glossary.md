@@ -1,4 +1,4 @@
-## Glossary
+## Glossary (use these terms exactly as given)
 
 ### Characters
 

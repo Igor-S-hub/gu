@@ -106,7 +106,7 @@ def output_path(stage: str, volume: int, chapter: int) -> Path:
 # ── Stage execution ───────────────────────────────────────────────────────────
 
 _RETRY_PREFIX = (
-    "STOP. Do NOT output any Chinese characters. "
+    "Do NOT output any Chinese characters. "
     "Begin the Russian translation immediately, without any Chinese text, "
     "markers, or parenthetical references to the source.\n\n"
 )
@@ -151,7 +151,7 @@ class StageRunner:
             if _has_cjk(result):
                 if attempt < _MAX_RETRIES:
                     msg = f"{label} — иероглифы в выводе, ретрай {attempt + 1}/{_MAX_RETRIES}"
-                    print(f"\n  ⚠  {msg}", flush=True)
+                    print(f"\n  ⚠  {msg}\n", flush=True)
                     logger.warning(msg)
                     continue
                 else:

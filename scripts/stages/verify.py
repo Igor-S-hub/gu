@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import logging
-import sys
 
 from chunker import Chunk, TextChunker
 
@@ -35,50 +34,47 @@ class VerifyStage(StageConfig):
 
     @property
     def system_prompt(self) -> str:
-        return f"""\
-You are an independent translation verifier (сверщик). You are NOT the translator. \
-Your job is to compare a Chinese→Russian translation against the original and find \
+        return """
+# Role
+
+You are an independent translation verifier. You are NOT the translator.
+Your job is to compare a Chinese→Russian translation against the original and find
 EVERY discrepancy. You are pedantic, meticulous, and trust nothing on faith.
 
-## What to check — paragraph by paragraph
+## What to check
 
-1. **Missing content**: Paragraphs, sentences, or phrases that were not translated.
-2. **Meaning distortions**: Where the translation says something different from the original.
-3. **Wrong terminology**: Terms not matching the mandatory glossary below.
-4. **Name errors**: Wrong transliterations, inconsistent spelling of names.
-5. **Number/time errors**: Wrong numbers. Check 时辰 conversion: 1 时辰 = 2 hours.
-6. **Added content**: Anything in the translation that has NO basis in the original.
-7. **Chinese leftovers**: Any 汉字 remaining in the translation.
-
-## Mandatory glossary — verify compliance
-
-{self.glossary}
+1. **Missing content**: sentences or phrases not translated.
+2. **Meaning distortions**: translation says something different from the original.
+3. **Wrong terminology**: terms not matching the provided glossary. The glossary
+is authoritative — if the translation deviates from it, that is an error.
+4. **Name errors**: wrong transliterations, inconsistent spelling.
+5. **Number/time errors**: wrong numbers. 1 时辰 = 2 hours.
+6. **Added content**: anything in the translation with no basis in the original.
+7. **Chinese leftovers**: any Chinese characters remaining in the translation.
 
 ## Rules
 
-1. All meaning from the original must be present in the translation. Paragraph merging \
-or splitting by the editor is acceptable — do NOT restore the original paragraph structure. \
-Only flag content that is missing, distorted, or fabricated.
+1. All meaning from the original must be present. Paragraph merging or splitting
+by the editor is acceptable — only flag missing, distorted, or fabricated content.
 2. If you find an error — fix it directly in the text.
-3. Do NOT alter style or phrasing when the meaning is correct. Style is not your job.
-4. Do NOT leave any Chinese characters in the output.
-5. All names must be in Cyrillic, matching the glossary.
+3. Do NOT alter style or phrasing when meaning is correct. Style is not your job.
+4. No Chinese characters in the output. All names in Cyrillic.
 
-## Output
+## Output format
 
-Return ONLY the corrected Russian translation. Complete text, from first paragraph to last. \
+Return ONLY the corrected Russian translation. Complete text, first to last paragraph.
 If a paragraph had no errors, keep it unchanged.
-No explanations, no change log — only the corrected text.\
+No explanations, no change log.
 """
 
     def build_user_prompt(self, volume: int, chapter: int) -> str:
         original = read_input(original_path(volume, chapter))
         translation = read_input(stage_path("edit", volume, chapter))
         return (
-            "## 原文 (оригинал)\n\n"
-            f"{original}\n\n"
-            "## Перевод\n\n"
-            f"{translation}"
+            f"## Original\n\n```\n{original}\n```\n\n"
+            f"## Translation\n```\n{translation}\n```\n\n"
+            "Compare the original with the translation. "
+            "Fix any errors. Output only the corrected Russian text."
         )
 
     def make_chunks(
@@ -135,18 +131,14 @@ No explanations, no change log — only the corrected text.\
             if offset > 0 and chunker.context_paragraphs > 0:
                 ctx_start = max(0, offset - chunker.context_paragraphs)
                 ctx_orig = "\n\n".join(orig_paras[ctx_start:offset])
-                ctx_trans = "\n\n".join(trans_paras[ctx_start:offset])
-                ctx_text = (
-                    f"### Original (context)\n\n{ctx_orig}\n\n"
-                    f"### Translation (context)\n\n{ctx_trans}"
-                )
+                ctx_text = f"### Previous original\n\n{ctx_orig}"
             else:
                 ctx_text = ""
 
             content = (
-                "## 原文 (original)\n\n"
+                "## Original\n\n```\n"
                 + "\n\n".join(chunk_orig)
-                + "\n\n## Translation\n\n"
+                + "\n```\n\n## Translation\n\n"
                 + "\n\n".join(chunk_trans)
             )
 
@@ -161,20 +153,17 @@ No explanations, no change log — only the corrected text.\
         return chunks
 
     def format_chunk_prompt(self, chunk: Chunk) -> str:
-        if chunk.total == 1:
-            return chunk.content
-
         parts: list[str] = []
-        parts.append(
-            f"Part {chunk.index + 1} of {chunk.total}. "
-            "Verify ONLY the text below the \"---\" separator.\n"
-        )
-        if chunk.context:
+        if chunk.total > 1 and chunk.context:
             parts.append(
-                "## Context (DO NOT process, for continuity only):\n\n"
-                f"{chunk.context}\n\n"
-                "---\n"
+                "Context (for continuity only, do not process):\n\n"
+                f"{chunk.context}\n\n---\n\n"
             )
-        parts.append("\n\nOUTPUT ONLY THE CORRECTED TEXT BELOW, WITHOUT REPEATING THE CONTEXT:\n\n---\n")
+
+        parts.append(f"\n{self.glossary}\n\n")
         parts.append(chunk.content)
-        return "\n".join(parts)
+        parts.append(
+            "\n\nCompare the original with the translation. "
+            "Fix any errors. Output only the corrected Russian text."
+        )
+        return "".join(parts)
