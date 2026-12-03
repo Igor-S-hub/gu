@@ -1,0 +1,33 @@
+{
+    "permissions": {
+        "deny": [
+            "Artifact",
+            "SendFeedback",
+            "AskUserQuestion",
+            "ReportFindings",
+            "ListAgents",
+            "ScheduleWakeup",
+            "EnterPlanMode",
+            "ExitPlanMode"
+        ]
+    },
+    "disableClaudeAiConnectors": true,
+    "skillOverrides": {
+        "dataviz": "off",
+        "artifact-design": "off",
+        "artifact-diagramming": "off",
+        "artifact-capabilities": "off",
+        "plugin-authoring": "off",
+        "init": "off",
+        "code-review": "off",
+        "simplify": "off",
+        "security-review": "off",
+        "run": "off",
+        "loop": "off",
+        "schedule": "off",
+        "claude-api": "off",
+        "update-config": "off",
+        "claude-in-chrome": "off",
+        "keybindings-help": "off"
+    }
+}
