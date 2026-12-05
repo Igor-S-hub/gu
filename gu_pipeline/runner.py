@@ -60,14 +60,21 @@ def _log_stop(e: HardStop, flags_path: Path | None = None, batch: list[Chapter] 
         ledger.record_flags(flags_path, batch or [], flags, e.session_id)
 
 
-PROTECTED = (OUT_DIR, TERMBASE_FILE, QUEUE_FILE, card.PLOT_FILE, card.CHARACTERS_FILE)
+USER_FILES = (TERMBASE_FILE, QUEUE_FILE, card.PLOT_FILE, card.CHARACTERS_FILE)  # hand edits live here
 
 
 def _discard_drafts(root: Path) -> list[str]:
-    """Story 40: uncommitted changes in pipeline-owned paths are drafts of a killed run; throw them away.
+    """Story 40: uncommitted changes under `translation/ru` are drafts of a killed run; throw them away.
 
-    Only the translation files, термбаза, queue and карточка files are touched. Returns the discarded paths."""
-    out = subprocess.run(["git", "status", "--porcelain", "-z", "-uall", "--", *PROTECTED], cwd=root,
+    Only the translation files are touched. Uncommitted термбаза, queue or карточка files may be a user's hand
+    edit (picked up on the next пачка), so they are never discarded: the run refuses to start instead.
+    Returns the discarded paths."""
+    dirty = subprocess.run(["git", "status", "--porcelain", "--", *USER_FILES], cwd=root,
+                           capture_output=True, text=True).stdout.strip()
+    if dirty:
+        raise HardStop("uncommitted changes in the термбаза, queue or карточка files, commit or revert your edits "
+                       f"before running:\n{dirty[:500]}")
+    out = subprocess.run(["git", "status", "--porcelain", "-z", "-uall", "--", OUT_DIR], cwd=root,
                          capture_output=True, text=True).stdout
     gone = []
     for entry in filter(None, out.split("\0")):

@@ -118,20 +118,27 @@ def test_failed_commit_leaves_no_files_and_nothing_staged(repo):
     assert commits(root) == ["init"]
 
 
-def test_startup_discards_uncommitted_drafts_in_pipeline_paths_and_says_so(repo, capsys):
+def test_startup_discards_uncommitted_translation_drafts_and_says_so(repo, capsys):
     root, cfg = repo
     chs = chapters()
     stray = root / "translation/ru/volume 1/1.md"
     stray.parent.mkdir(parents=True)
     stray.write_text("half written")
-    (root / "termbase.txt").write_text("春秋蝉 | Цикада | гу\n")
     (root / "notes.txt").write_text("not pipeline-owned")
-    seen = []
-    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], seen), limit_chapters=1)
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1)
     out = capsys.readouterr().out
-    assert "discarded" in out and "translation/ru/volume 1/1.md" in out and "termbase.txt" in out
-    assert "Цикада" not in seen[0].stdin and "Абзац 1." in stray.read_text()
+    assert "discarded" in out and "translation/ru/volume 1/1.md" in out
+    assert "Абзац 1." in stray.read_text()
     assert (root / "notes.txt").read_text() == "not pipeline-owned"
+
+
+def test_startup_refuses_on_uncommitted_termbase_and_keeps_the_edit(repo):
+    root, cfg = repo
+    (root / "termbase.txt").write_text("春秋蝉 | Цикада | гу\n")
+    seen = []
+    with pytest.raises(runner.HardStop, match="commit or revert"):
+        runner.run(cfg, chapters(), root, call=fake([], seen), limit_chapters=1)
+    assert seen == [] and (root / "termbase.txt").read_text() == "春秋蝉 | Цикада | гу\n"
 
 
 def test_startup_restores_modified_committed_files(repo):
