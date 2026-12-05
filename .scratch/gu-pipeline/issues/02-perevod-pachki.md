@@ -11,12 +11,22 @@ See spec: Corpus, Batcher, Mirror, Prompt builder, Checks (hard), Run loop.
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] The pipeline config file in the repo holds model and effort per step, `batch_hanzi` and the role file and `style.md` paths. A missing role file or `style.md` stops the run at startup.
-- [ ] Пачки never cross a volume, respect `batch_hanzi`, and always contain at least one глава.
-- [ ] The mirror input numbers глав (`<chapter id="NNNN">`) and paragraphs (`[n]`). The parser accepts exactly the same skeleton back (`<title>`, `[n]` paragraphs, `<notes>`, `<new_terms>`, `<term_objections>`) and never guesses.
-- [ ] Hard checks: the answer parses, all глав are present, each `[n]` occurs exactly once and is non-empty, and no paragraph contains CJK characters (footnotes are exempt). Any hard failure stops the run and leaves nothing committed for that пачка.
-- [ ] Each accepted глава is written under `translation/ru/volume N/<n>.md` with the title set by the script and `[n]` removed. One commit per пачка.
-- [ ] Stdout shows пачка and глава lines without indent and steps indented by 4 spaces, with time, tokens and `session_id`.
-- [ ] A real run translates the first пачка of volume 1.
+- [x] The pipeline config file in the repo holds model and effort per step, `batch_hanzi` and the role file and `style.md` paths. A missing role file or `style.md` stops the run at startup.
+- [x] Пачки never cross a volume, respect `batch_hanzi`, and always contain at least one глава.
+- [x] The mirror input numbers глав (`<chapter id="NNNN">`) and paragraphs (`[n]`). The parser accepts exactly the same skeleton back (`<title>`, `[n]` paragraphs, `<notes>`, `<new_terms>`, `<term_objections>`) and never guesses.
+- [x] Hard checks: the answer parses, all глав are present, each `[n]` occurs exactly once and is non-empty, and no paragraph contains CJK characters (footnotes are exempt). Any hard failure stops the run and leaves nothing committed for that пачка.
+- [x] Each accepted глава is written under `translation/ru/volume N/<n>.md` with the title set by the script and `[n]` removed. One commit per пачка.
+- [x] Stdout shows пачка and глава lines without indent and steps indented by 4 spaces, with time, tokens and `session_id`.
+- [x] A real run translates the first пачка of volume 1.
+
+## Answer
+
+Code in `gu_pipeline/`: `config.py` (TOML loader), `corpus.py`, `batcher.py`, `mirror.py`, `prompt.py`, `checks.py` (hard), `mechanics.py`, `runner.py` (run loop), `ledger.py`, `__main__.py`. Config is `pipeline.toml` in the repo root (`python -m gu_pipeline run [--config] [--limit-chapters N] [--dry-run]`). Tests: `tests/test_mirror_checks.py`, `test_corpus_batcher.py`, `test_mechanics_config.py`, `test_run_loop.py` (fake Engine call in a throwaway git repo). The spec limits tests to the Codex contract; these extra cheap tests cover pure code where a hard check must not give a false positive.
+- `roles/translator.md` and `style.md` do not exist in the repo (out of scope), so `run` stops at startup with a config error until they are written. `pipeline.toml` declares only the `translator` step; later tickets add steps.
+- Mirror: ids are 4-digit global numbers, the title is the zh title without `第N节：`. The parser is strict (no code fences, no chatter, one line per paragraph, one line per footnote); `<new_terms>` and `<term_objections>` are parsed but not used yet (termbase tickets).
+- `## Глава N.` uses the local number in the volume (the file name). Hanzi count is title plus paragraphs.
+- Any engine failure (including network/usage limit) is a hard stop for now; retry and waiting belong to tickets 04/05. A stop prints the reason and `session_id` and appends to `failures.jsonl`. `usage.jsonl` and `failures.jsonl` are written to the repo root and not committed.
+- `--limit-chapters N` stops after at least N глав (whole пачки). `--dry-run` prints the invocations.
+- Real run: a throwaway repo outside this one, config and a minimal role/style in `/tmp`, model `gpt-6.2-sol`, effort low, `batch_hanzi=3000`. The first пачка of volume 1 is глава 1 alone (2624 hanzi; глава 2 would exceed 3000). It took 77 s, 8723 input tokens, 3551 output; hard checks passed and one commit was made there. Nothing from that run is in this repo. The quality of the translation was not reviewed.

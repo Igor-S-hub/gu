@@ -1,0 +1,95 @@
+"""Run loop with a fake Engine call: no codex, no tokens, a throwaway git repo."""
+
+import subprocess
+
+import pytest
+
+from gu_pipeline import engine, prompt, runner
+from gu_pipeline.config import Config, Step
+from gu_pipeline.corpus import Chapter
+
+
+def chapters():
+    return [Chapter(1, n, n, f"标题{n}", ["甲。", "乙。"], 100) for n in (1, 2, 3)] + \
+           [Chapter(2, 1, 4, "标题", ["丙。"], 100)]
+
+
+@pytest.fixture
+def repo(tmp_path):
+    (tmp_path / "role.md").write_text("role")
+    (tmp_path / "style.md").write_text("STYLE-TEXT")
+    git = lambda *a: subprocess.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    git("add", ".")
+    git("commit", "-qm", "init")
+    cfg = Config(250, tmp_path / "style.md", {"translator": Step("m", "medium", tmp_path / "role.md")})
+    return tmp_path, cfg
+
+
+def good_answer(chs):
+    return "".join(
+        f'<chapter id="{c.global_number:04d}">\n<title>Заголовок {c.number}</title>\n'
+        + "".join(f"[{i}] Абзац {i}.\n" for i in range(1, len(c.paragraphs) + 1)) + "</chapter>\n"
+        for c in chs)
+
+
+def fake(answers, seen):
+    def call(inv, usage_path, extra=None):
+        seen.append(inv)
+        text = answers.pop(0)
+        return engine.Result(text, "sid-1", engine.Tokens(10, 0, 5, 1), 0, 1.5)
+    return call
+
+
+def commits(root):
+    return subprocess.run(["git", "log", "--format=%s"], cwd=root, capture_output=True, text=True).stdout.split("\n")[:-1]
+
+
+def test_prompt_has_style_first_then_mirror():
+    msg = prompt.translator("STYLE", chapters()[:1])
+    assert msg.startswith("STYLE") and msg.index('<chapter id="0001">') > len("STYLE")
+
+
+def test_batch_is_translated_written_and_committed_once(repo, capsys):
+    root, cfg = repo
+    seen = []
+    chs = chapters()
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], seen), limit_chapters=2)
+    assert (root / "translation/ru/volume 1/1.md").read_text() == "## Глава 1. Заголовок 1\n\nАбзац 1.\n\nАбзац 2.\n"
+    assert (root / "translation/ru/volume 1/2.md").exists()
+    assert len(commits(root)) == 2 and "volume 1" in commits(root)[0]
+    assert len(seen) == 1 and seen[0].stdin.startswith("STYLE-TEXT")
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("Пачка") and out[1].startswith("    translator") and "sid-1" in out[1]
+    assert any(ln.startswith("Глава") for ln in out)
+
+
+def test_resume_starts_at_first_untranslated(repo):
+    root, cfg = repo
+    chs = chapters()
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=2)
+    seen = []
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[2:3])], seen), limit_chapters=1)
+    assert '<chapter id="0003">' in seen[0].stdin and '<chapter id="0001">' not in seen[0].stdin
+
+
+def test_hard_failure_stops_and_leaves_nothing(repo):
+    root, cfg = repo
+    chs = chapters()
+    bad = good_answer(chs[:2]).replace("Абзац 2.", "Абзац 蛊.", 1)
+    with pytest.raises(runner.HardStop) as e:
+        runner.run(cfg, chs, root, call=fake([bad], []), limit_chapters=2)
+    assert "cjk_in_paragraph" in str(e.value) and "sid-1" in str(e.value)
+    assert commits(root) == ["init"]
+    assert not (root / "translation").exists()
+
+
+def test_engine_failure_is_a_hard_stop(repo):
+    root, cfg = repo
+    def call(inv, usage_path, extra=None):
+        return engine.Result(None, "sid-9", engine.Tokens(), 1, 0.1, engine.Failure("other", "boom"))
+    with pytest.raises(runner.HardStop, match="boom"):
+        runner.run(cfg, chapters(), root, call=call, limit_chapters=1)
+    assert commits(root) == ["init"]

@@ -1,0 +1,9 @@
+# Pipeline config. A pilot variant is a branch that differs only in this file.
+# Paths are relative to this file. The run refuses to start if a role file or style.md is missing.
+batch_hanzi = 3000
+style = "style.md"
+
+[steps.translator]
+model = "gpt-6.2-sol"
+effort = "medium"
+role_file = "roles/translator.md"
