@@ -7,9 +7,11 @@ Nothing is written until the whole пачка passed the hard checks, so a stop 
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from . import batcher, checks, engine, ledger, mechanics, mirror, prompt
@@ -22,9 +24,15 @@ OUT_DIR = "translation/ru"
 class HardStop(Exception):
     """A hard failure: the run stops and the uncommitted пачка is discarded."""
 
-    def __init__(self, reason: str, session_id: str | None = None):
+    def __init__(self, reason: str, session_id: str | None = None, flags: list[dict] | None = None):
         super().__init__(f"{reason} (session_id {session_id})")
         self.reason, self.session_id = reason, session_id
+        # one dict per defect: check, chapter (None = whole пачка), n, excerpt
+        self.flags = flags or [flag(reason.split(":")[0], None, None, reason)]
+
+
+def flag(check: str, chapter: int | None, n: int | None, excerpt: str) -> dict:
+    return {"check": check, "chapter": chapter, "n": n, "excerpt": excerpt[:300]}
 
 
 def out_path(root: Path, ch: Chapter) -> Path:
@@ -41,7 +49,8 @@ def pending(chapters: list[Chapter], root: Path) -> list[Chapter]:
 
 def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         limit_chapters: int | None = None, dry_run: bool = False,
-        usage_path: Path | str | None = None, first: int | None = None, last: int | None = None) -> int:
+        usage_path: Path | str | None = None, first: int | None = None, last: int | None = None,
+        sleep=time.sleep) -> int:
     """Translate пачка by пачка. Returns the number of глав translated. Raises HardStop.
 
     `first`/`last` restrict the work to global numbers in that range; `limit_chapters` stops
@@ -70,16 +79,38 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
             done += len(batch)
             continue
         extra = {"batch": [c.global_number for c in batch]}
-        res = call(inv, usage_path, extra=extra)
+        res = _call_with_retry(call, inv, usage_path, extra, sleep)
         ledger.step_line("translator", res)
         try:
             _accept(batch, res, root)
         except HardStop as e:
             ledger.stop_line(e.reason, e.session_id)
-            ledger.record_stop(root / "failures.jsonl", batch, e.reason, e.session_id)
+            ledger.record_flags(root / "flags.jsonl", batch, e.flags, e.session_id)
             raise
         done += len(batch)
     return done
+
+
+BACKOFF_FIRST, BACKOFF_MAX, PROGRESS_EVERY = 5.0, 60.0, 300.0
+
+
+def _call_with_retry(call, inv, usage_path, extra, sleep) -> engine.Result:
+    """Retry network/5xx failures without a cap; the Engine itself never retries.
+
+    Waits grow from BACKOFF_FIRST to BACKOFF_MAX seconds. Every 5 minutes of accumulated waiting
+    prints `HH:MM total_wait_time`. `sleep` is injectable for tests.
+    """
+    waited, printed, delay = 0.0, 0, BACKOFF_FIRST
+    while True:
+        res = call(inv, usage_path, extra=extra)
+        if not (res.failure and res.failure.kind == "network"):
+            return res
+        sleep(delay)
+        waited += delay
+        delay = min(delay * 2, BACKOFF_MAX)
+        while waited // PROGRESS_EVERY > printed:
+            printed += 1
+            ledger.wait_line(printed * PROGRESS_EVERY)
 
 
 def _previous(chapters: list[Chapter], first: Chapter, root: Path) -> tuple[Chapter, str] | None:
@@ -95,18 +126,25 @@ def _previous(chapters: list[Chapter], first: Chapter, root: Path) -> tuple[Chap
     return prev, path.read_text(encoding="utf-8")
 
 
+def _finding_flag(f: checks.Finding) -> dict:
+    m = re.match(r"\[(-?\d+)\]\s*(.*)", f.detail, re.S)
+    return flag(f.check, f.chapter, int(m.group(1)) if m else None, m.group(2) if m else f.detail)
+
+
 def _accept(batch: list[Chapter], res: engine.Result, root: Path) -> None:
     sid = res.session_id
     if res.failure:
-        raise HardStop(f"engine {res.failure.kind}: {res.failure.message[:300]}", sid)
+        raise HardStop(f"engine {res.failure.kind}: {res.failure.message[:300]}", sid,
+                       [flag(f"engine_{res.failure.kind}", None, None, res.failure.message)])
     try:
         parsed = mirror.parse(res.text)
     except mirror.ParseError as e:
-        raise HardStop(f"parse: {e}", sid) from e
+        raise HardStop(f"parse: {e}", sid, [flag("parse", None, None, str(e))]) from e
     found = checks.hard(parsed, batch)
     if found:
         raise HardStop("hard checks: " + "; ".join(
-            f"{f.check} глава {f.chapter} {f.detail}".strip() for f in found[:10]), sid)
+            f"{f.check} глава {f.chapter} {f.detail}".strip() for f in found[:10]), sid,
+            [_finding_flag(f) for f in found])
     by_id = {p.id: p for p in parsed}
     a, b = batch[0], batch[-1]
     msg = f"translate: volume {a.volume}, glavy {a.number}-{b.number} (#{a.global_number}-{b.global_number})"

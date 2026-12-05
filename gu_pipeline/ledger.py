@@ -33,8 +33,16 @@ def stop_line(reason: str, session_id: str | None) -> None:
     print(f"СТОП: {reason} (session_id {session_id})")
 
 
-def record_stop(path: Path, batch: list[Chapter], reason: str, session_id: str | None) -> None:
-    rec = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-           "chapters": [c.global_number for c in batch], "reason": reason, "session_id": session_id}
+def record_flags(path: Path, batch: list[Chapter], flags: list[dict], session_id: str | None) -> None:
+    """Append one record per hard defect to `flags.jsonl`: глава, check, [n], excerpt, session_id."""
+    ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        for fl in flags:
+            rec = {"ts": ts, "chapter": batch[0].global_number if fl["chapter"] is None else fl["chapter"],
+                   "check": fl["check"], "n": fl["n"], "excerpt": fl["excerpt"], "session_id": session_id}
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def wait_line(total_seconds: float) -> None:
+    minutes = int(total_seconds // 60)
+    print(f"{minutes // 60:02d}:{minutes % 60:02d} total_wait_time", flush=True)

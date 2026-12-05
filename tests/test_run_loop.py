@@ -160,3 +160,90 @@ def test_missing_previous_translation_warns_and_goes_without_tail(repo, capsys):
     runner.run(cfg, chs, root, call=fake([good_answer(chs[1:2])], seen), first=2, last=2)
     assert "<previous_chapter>" not in seen[0].stdin
     assert "WARNING" in capsys.readouterr().out
+
+
+def read_flags(root):
+    import json
+    return [json.loads(ln) for ln in (root / "flags.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def test_hard_check_failure_appends_flags_jsonl_per_finding_and_prints(repo, capsys):
+    root, cfg = repo
+    chs = chapters()
+    bad = good_answer(chs[:2]).replace("Абзац 2.", "Абзац 蛊.", 1)
+    with pytest.raises(runner.HardStop):
+        runner.run(cfg, chs, root, call=fake([bad], []), limit_chapters=2)
+    [rec] = read_flags(root)
+    assert rec["chapter"] == 1 and rec["check"] == "cjk_in_paragraph" and rec["n"] == 2
+    assert "蛊" in rec["excerpt"] and rec["session_id"] == "sid-1"
+    assert "cjk_in_paragraph" in capsys.readouterr().out
+    assert not (root / "failures.jsonl").exists()
+
+
+def test_flags_jsonl_for_chapter_level_and_engine_failures(repo):
+    root, cfg = repo
+    chs = chapters()
+    with pytest.raises(runner.HardStop):
+        runner.run(cfg, chs, root, call=fake([good_answer(chs[:1])], []), limit_chapters=2)
+    [rec] = read_flags(root)
+    assert rec["chapter"] == 2 and rec["check"] == "chapter_missing" and rec["n"] is None
+
+    def call(inv, usage_path, extra=None):
+        return engine.Result(None, "sid-9", engine.Tokens(), 1, 0.1, engine.Failure("other", "boom"))
+    with pytest.raises(runner.HardStop):
+        runner.run(cfg, chs, root, call=call, limit_chapters=1)
+    last = read_flags(root)[-1]
+    assert last["check"] == "engine_other" and "boom" in last["excerpt"] and last["session_id"] == "sid-9"
+    assert last["chapter"] == 1
+
+
+def net_fail():
+    return engine.Result(None, "sid-n", engine.Tokens(), 1, 0.1, engine.Failure("network", "stream disconnected"))
+
+
+def test_network_errors_retry_without_cap_with_backoff_and_progress_every_5_minutes(repo, capsys):
+    root, cfg = repo
+    chs = chapters()
+    ok = engine.Result(good_answer(chs[:2]), "sid-1", engine.Tokens(10, 0, 5, 1), 0, 1.5)
+    results = [net_fail() for _ in range(40)] + [ok]
+    calls, sleeps = [], []
+
+    def call(inv, usage_path, extra=None):
+        calls.append(1)
+        return results.pop(0)
+
+    n = runner.run(cfg, chs, root, call=call, limit_chapters=1, sleep=sleeps.append)
+    assert n == 2 and len(calls) == 41 and (root / "translation/ru/volume 1/1.md").exists()
+    assert sleeps[0] < sleeps[1] <= max(sleeps)  # backoff grows, then levels off
+    assert sum(sleeps) >= 40 * 5
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if "total_wait_time" in ln]
+    assert lines[0] == "00:05 total_wait_time" and lines[1] == "00:10 total_wait_time"
+    assert len(lines) == int(sum(sleeps) // 300)
+
+
+def test_usage_limit_and_other_failures_are_not_retried_here(repo):
+    root, cfg = repo
+    sleeps = []
+
+    def call(inv, usage_path, extra=None):
+        return engine.Result(None, "s", engine.Tokens(), 1, 0.1, engine.Failure("usage_limit", "limit"))
+    with pytest.raises(runner.HardStop):
+        runner.run(cfg, chapters(), root, call=call, limit_chapters=1, sleep=sleeps.append)
+    assert sleeps == []
+
+
+def test_killed_mid_batch_leaves_committed_untouched_and_restart_redoes_batch(repo):
+    root, cfg = repo
+    chs = chapters()
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=2)
+    head = commits(root)
+
+    def killed(inv, usage_path, extra=None):
+        raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        runner.run(cfg, chs, root, call=killed, limit_chapters=1)
+    assert commits(root) == head and not (root / "translation/ru/volume 1/3.md").exists()
+    seen = []
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[2:3])], seen), limit_chapters=1)
+    assert '<chapter id="0003">' in seen[0].stdin and (root / "translation/ru/volume 1/3.md").exists()
+    assert not list(root.glob(".pipeline-tmp-*")) and not (root / "state.json").exists()
