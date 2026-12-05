@@ -44,6 +44,13 @@ def test_obsolete_variant_is_a_violation_even_without_key_in_original():
     assert soft(["甲。"], ["Он взял Лунный Клинок."]) == [("term_obsolete", "[1]")]
 
 
+def test_obsolete_variant_inside_a_current_term_is_not_a_violation():
+    tb = Termbase([Entry("道", "Дао", "прочее", status="устаревший"),
+                   Entry("大道", "Великое Дао", "прочее")])
+    assert soft(["大道。"], ["Постиг Великое Дао."], tb=tb) == []
+    assert soft(["大道。"], ["Постиг Великое Дао. Просто Дао."], tb=tb) == [("term_obsolete", "[1]")]
+
+
 def test_absent_keys_and_obsolete_entries_do_not_demand_their_ru():
     assert soft(["甲。"], ["Ничего."]) == []
     assert soft(["月刃。"], ["Ничего."]) == []

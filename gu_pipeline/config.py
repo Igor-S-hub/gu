@@ -45,7 +45,7 @@ class Config:
     style: Path
     steps: dict[str, Step]
     limit_threshold: float = 80.0  # percent; a window at or above it pauses the run
-    term_check: bool = False  # soft term check + правка; `load` defaults it to on
+    term_check: bool = True  # soft term check + правка; needs [steps.pravka]
 
 
 def load(path: Path | str = "pipeline.toml") -> Config:

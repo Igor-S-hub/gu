@@ -33,7 +33,7 @@ def repo(tmp_path):
     git("config", "user.name", "t")
     git("add", ".")
     git("commit", "-qm", "init")
-    cfg = Config(250, tmp_path / "style.md", {"translator": Step("m", "medium", tmp_path / "role.md")})
+    cfg = Config(250, tmp_path / "style.md", {"translator": Step("m", "medium", tmp_path / "role.md")}, term_check=False)
     return tmp_path, cfg
 
 

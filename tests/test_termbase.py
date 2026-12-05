@@ -116,7 +116,7 @@ def test_rejected_batch_leaves_termbase_and_queue_untouched(repo):
 def test_hand_edit_picked_up_next_batch_and_in_prompt(repo):
     root, cfg = repo
     chs = [Chapter(1, 1, 1, "标题", ["春秋蝉。"], 100), Chapter(1, 2, 2, "标题", ["春秋蝉。"], 100)]
-    cfg = type(cfg)(100, cfg.style, cfg.steps)  # one глава per пачка
+    cfg = type(cfg)(100, cfg.style, cfg.steps, term_check=False)  # one глава per пачка
     seen = []
     call = fake([answer_with_terms(chs[:1], ""), answer_with_terms(chs[1:], "")], seen)
 

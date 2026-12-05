@@ -79,10 +79,17 @@ def _words(text: str) -> list[str]:
     return _WORD.findall(_MARK.sub("", text).lower().replace("ё", "е"))
 
 
-def _contains(text_words: list[list[frozenset[str]] | frozenset[str]], term: list[frozenset[str]]) -> bool:
+def _spans(text_words: list[frozenset[str]], term: list[frozenset[str]]) -> list[tuple[int, int]]:
+    """(start, end) word spans where the lemma sequence `term` occurs."""
     k = len(term)
-    return bool(k) and any(all(text_words[i + j] & term[j] for j in range(k))
-                           for i in range(len(text_words) - k + 1))
+    if not k:
+        return []
+    return [(i, i + k) for i in range(len(text_words) - k + 1)
+            if all(text_words[i + j] & term[j] for j in range(k))]
+
+
+def _contains(text_words: list[frozenset[str]], term: list[frozenset[str]]) -> bool:
+    return bool(_spans(text_words, term))
 
 
 def _lemma_seq(text: str) -> list[frozenset[str]]:
@@ -108,7 +115,9 @@ def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = T
         term = _lemma_seq(e.ru)
         if e.status == OBSOLETE:
             for n, text, seq in paras:
-                if _contains(seq, term):
+                # a match inside a current term's span is not the old variant ("Дао" in "Великое Дао")
+                cover = [s for c in tb.entries if c.status == CURRENT for s in _spans(seq, _lemma_seq(c.ru))]
+                if any(not any(a <= s and t <= b for a, b in cover) for s, t in _spans(seq, term)):
                     out.append(Finding("term_obsolete", parsed.id, f"[{n}] {e.ru} -> {text[:80]}"))
                     break
         elif e.status == CURRENT:
