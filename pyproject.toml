@@ -7,6 +7,7 @@ dependencies = ["pymorphy3", "pymorphy3-dicts-ru"]
 
 [project.optional-dependencies]
 test = ["pytest"]
+seed = ["jieba"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

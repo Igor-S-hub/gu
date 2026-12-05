@@ -8,6 +8,12 @@ See spec: Seed ranking, user story 47.
 
 **Status:** ready-for-agent
 
-- [ ] Runs over all 6 volumes.
+- [x] Runs over all 6 volumes.
 - [ ] On volume 1, the `…蛊` candidates match the research result (≈101, ≈80% precision).
-- [ ] The output is a plain file an agent can read section by section.
+- [x] The output is a plain file an agent can read section by section.
+
+## Answer
+
+Added `gu_pipeline/candidates.py` and the `rank-candidates` command (`python -m gu_pipeline rank-candidates [--out termbase-candidates.txt] [--top 400] [--volume N]`); jieba is the optional group `seed`. Nested filtering is the research script's 70% prefix/suffix coverage rule (a C-value-style suppression), not the full C-value formula. The output has two sections (all `…蛊`, then top-N others) with counts, entropies and sample locations volume/chapter. All 6 volumes: 1125 `…蛊` candidates, 52596 in total, 61 KB, about a minute or less.
+
+Volume 1: 97 `…蛊` candidates against ≈101 in the research. The difference is the jieba general-vocabulary contrast, which the research did not use in its suffix-only run. The ≈80% precision is NOT measured: it needs a manual review of the list, so the second box stays unticked. The generated file is not committed.

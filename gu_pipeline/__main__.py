@@ -26,7 +26,18 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--original", default="original")
     pr.add_argument("--root", default=".")
     pr.add_argument("--out", help="output directory (default: <root>/probe-output)")
+    rc = sub.add_parser("rank-candidates", help="rank term candidates over the whole оригинал into a text file")
+    rc.add_argument("--original", default="original")
+    rc.add_argument("--out", default="termbase-candidates.txt")
+    rc.add_argument("--top", type=int, default=400, help="how many non-蛊 candidates to list")
+    rc.add_argument("--volume", type=int, action="append", help="restrict to a volume (repeatable)")
     args = ap.parse_args(argv)
+    if args.cmd == "rank-candidates":
+        from . import candidates
+        path, gu, total = candidates.run(corpus.load(args.original), args.out, top=args.top,
+                                         volumes=set(args.volume) if args.volume else None)
+        print(f"{path}: {gu} candidates ending in 蛊, {total} candidates in total")
+        return 0
     try:
         cfg = config.load(args.config)
     except (config.ConfigError, ValueError) as e:
