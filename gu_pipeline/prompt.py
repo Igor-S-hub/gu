@@ -105,3 +105,15 @@ def retropravka(style: str, termbase: Termbase, chapter: Chapter, ru: list[str],
             + "".join(f"<paragraph n=\"{m}\">\n<original>{chapter.paragraphs[m - 1]}</original>\n"
                       f"<translation>[{m}] {ru[m - 1]}</translation>\n</paragraph>\n" for m in show)
             + "</chapter>\n")
+
+
+def note_reviewer(style: str, items: list[dict]) -> str:
+    """`style.md` first, then one `<note id=".." chapter=".." n="..">` per footnote added since the last run: the
+    paragraph of the оригинал (the zh phrase is in it), the translation paragraph with the mark, and the note text.
+    The answer format is described in `notes.py` (`<verdicts>` and `<log>`)."""
+    out = style.rstrip() + "\n\n"
+    for it in items:
+        out += (f'<note id="{it["id"]}" chapter="{it["chapter"]:04d}" n="{it["n"]}">\n'
+                f'<original>{it["original"]}</original>\n<translation>[{it["n"]}] {it["translation"]}</translation>\n'
+                f'<text>{it["text"]}</text>\n</note>\n')
+    return out

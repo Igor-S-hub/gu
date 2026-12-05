@@ -14,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import arbiter, batcher, card, checks, engine, ledger, mechanics, mirror, prompt, termbase
+from . import arbiter, batcher, card, checks, engine, ledger, mechanics, mirror, notes, prompt, termbase
 from .config import Config
 from .corpus import Chapter
 
@@ -84,17 +84,21 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
 
 
 def _periodic(cfg: Config, chapters: list[Chapter], root: Path, done_upto: int, step_call, style: str) -> None:
-    """The арбитр (and its ретроправки) for every passed boundary that has no `arbiter/NNNN.md` yet."""
-    if not cfg.arbiter_enabled:
-        return
-    for boundary in arbiter.missing_boundaries(root, cfg.arbiter_period, done_upto):
-        try:
-            arbiter.run_boundary(cfg, chapters, root, boundary, step_call, style)
-        except HardStop as e:
-            ledger.stop_line(e.reason, e.session_id)
-            ledger.record_flags(root / "flags.jsonl", [], [{**f, "chapter": f["chapter"] or boundary} for f in e.flags],
-                                e.session_id)
-            raise
+    """For every passed boundary without its report: the арбитр (and its ретроправки), then the рецензент примечаний."""
+    todo: dict[int, list] = {b: [] for b in range(cfg.arbiter_period, done_upto + 1, cfg.arbiter_period)}
+    for b in (arbiter.missing_boundaries(root, cfg.arbiter_period, done_upto) if cfg.arbiter_enabled else []):
+        todo[b].append(lambda b=b: arbiter.run_boundary(cfg, chapters, root, b, step_call, style))
+    for b in (notes.missing_boundaries(root, cfg.arbiter_period, done_upto) if cfg.notes_enabled else []):
+        todo[b].append(lambda b=b: notes.run_boundary(cfg, chapters, root, b, done_upto, step_call, style))
+    for boundary in sorted(todo):
+        for step in todo[boundary]:
+            try:
+                step()
+            except HardStop as e:
+                ledger.stop_line(e.reason, e.session_id)
+                ledger.record_flags(root / "flags.jsonl", [],
+                                    [{**f, "chapter": f["chapter"] or boundary} for f in e.flags], e.session_id)
+                raise
 
 
 def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock) -> engine.Result:

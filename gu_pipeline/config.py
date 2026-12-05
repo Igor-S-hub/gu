@@ -11,6 +11,8 @@
     arbiter_period = 50                # арбитр/ретроправка every N глав (global number), default 50
 
 The арбитр is on when `[steps.arbiter]` is present; it then needs `[steps.retropravka]` (the fix call).
+The рецензент примечаний is on when `[steps.note_reviewer]` is present (and `note_review = false` is not set);
+it runs on the same period boundary as the арбитр, after it (see notes.py).
 The карточка is on when `[steps.chronicler]` (летописец) is present; it then needs `[steps.plot_shrink]`
 (the "shorten the plot to N" call) as well.
 
@@ -55,10 +57,15 @@ class Config:
     term_check: bool = True  # soft term check + правка; needs [steps.pravka]
     plot_limit_tokens: int = 1500  # карточка plot limit in estimated tokens
     arbiter_period: int = 50  # the арбитр runs at the first пачка boundary reaching each multiple
+    note_review: bool = True  # switch for the рецензент примечаний (it also needs [steps.note_reviewer])
 
     @property
     def arbiter_enabled(self) -> bool:
         return "arbiter" in self.steps
+
+    @property
+    def notes_enabled(self) -> bool:
+        return self.note_review and "note_reviewer" in self.steps
 
     @property
     def card_enabled(self) -> bool:
@@ -96,4 +103,4 @@ def load(path: Path | str = "pipeline.toml") -> Config:
     if period < 1:
         raise ConfigError(f"config {path}: arbiter_period must be positive")
     return Config(batch_hanzi, style, steps, float(raw.get("limit_threshold", 80)), term_check,
-                  int(raw.get("plot_limit_tokens", 1500)), period)
+                  int(raw.get("plot_limit_tokens", 1500)), period, bool(raw.get("note_review", True)))
