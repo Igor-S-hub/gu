@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from . import mirror
 from .corpus import Chapter
+from .mechanics import _MARK
 
 
 TAIL_PARAGRAPHS = 2
@@ -16,7 +17,7 @@ def tail(previous: tuple[Chapter, str]) -> str:
     """Last paragraphs of the previous глава: оригинал and the committed translation (no footnotes)."""
     ch, translation = previous
     blocks = [b.strip() for b in translation.split("\n\n")[1:]]  # drop the `## Глава` heading
-    paras = [b for b in blocks if b and not b.startswith("[^")]
+    paras = [_MARK.sub("", b) for b in blocks if b and not b.startswith("[^")]
     return ("<previous_chapter>\n" + "\n".join(ch.paragraphs[-TAIL_PARAGRAPHS:]) + "\n---\n"
             + "\n".join(paras[-TAIL_PARAGRAPHS:]) + "\n</previous_chapter>\n\n")
 

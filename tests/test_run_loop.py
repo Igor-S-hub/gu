@@ -136,8 +136,9 @@ def test_tail_keeps_only_last_two_paragraphs_and_no_footnotes(tmp_path):
     prev = Chapter(1, 1, 1, "t", ["a。", "b。", "c。"], 1)
     tr = "## Глава 1. Т\n\nОдин.\n\nДва[^1].\n\nТри.\n\n[^1]: Сноска.\n"
     msg = prompt.translator("S", chapters()[1:2], previous=(prev, tr))
+    assert "[^" not in msg
     assert "b。\nc。" in msg and "a。" not in msg
-    assert "Два[^1]." in msg and "Три." in msg and "Один." not in msg and "Сноска" not in msg
+    assert "Два." in msg and "Три." in msg and "Один." not in msg and "Сноска" not in msg
 
 
 def test_run_stops_after_requested_range_with_everything_committed(repo):
@@ -150,3 +151,12 @@ def test_run_stops_after_requested_range_with_everything_committed(repo):
     assert not (root / "translation/ru/volume 1/1.md").exists()
     assert (root / "translation/ru/volume 1/3.md").exists() and not (root / "translation/ru/volume 2/1.md").exists()
     assert subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True).stdout == ""
+
+
+def test_missing_previous_translation_warns_and_goes_without_tail(repo, capsys):
+    root, cfg = repo
+    chs = chapters()
+    seen = []
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[1:2])], seen), first=2, last=2)
+    assert "<previous_chapter>" not in seen[0].stdin
+    assert "WARNING" in capsys.readouterr().out

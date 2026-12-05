@@ -84,12 +84,15 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
 
 def _previous(chapters: list[Chapter], first: Chapter, root: Path) -> tuple[Chapter, str] | None:
     """The глава before `first` and its committed translation; None for the novel's first глава."""
-    i = first.global_number - 1
-    if i < 1:
+    prev = next((c for c in chapters if c.global_number == first.global_number - 1), None)
+    if prev is None:
         return None
-    prev = chapters[i - 1]
     path = out_path(root, prev)
-    return (prev, path.read_text(encoding="utf-8")) if path.exists() else None
+    if not path.exists():
+        print(f"WARNING: no committed translation of the previous glava (#{prev.global_number}); "
+              "translating without a tail")
+        return None
+    return prev, path.read_text(encoding="utf-8")
 
 
 def _accept(batch: list[Chapter], res: engine.Result, root: Path) -> None:
