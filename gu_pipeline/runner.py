@@ -109,7 +109,7 @@ def _used_percent(lim: engine.Limits) -> dict:
 def _wait_until(name: str, win: engine.Window, sleep, clock) -> None:
     until = win.resets_at + RESET_MARGIN
     ledger.limit_wait_line(name, win.used_percent, win.resets_at, until)
-    sleep(max(0.0, until - clock()))
+    sleep(max(RESET_MARGIN, until - clock()))  # a stale resetsAt must not cause a tight re-read loop
 
 
 def _read(limits) -> engine.Limits:
@@ -130,9 +130,9 @@ def _gate(threshold: float, limits, sleep, clock) -> engine.Limits:
 
 
 def _wait_after_limit_error(threshold: float, limits, sleep, clock) -> None:
-    """After a usage-limit error wait for the exhausted window (fallback: the 5-hour one)."""
+    """After a usage-limit error wait for the exhausted window (fallback: the highest usedPercent)."""
     lim = _read(limits)
-    over = [(n, w) for n, w in lim.windows() if w.used_percent >= threshold] or [("5h", lim.primary)]
+    over = [(n, w) for n, w in lim.windows() if w.used_percent >= threshold] or [max(lim.windows(), key=lambda nw: nw[1].used_percent)]
     _wait_until(*max(over, key=lambda nw: nw[1].resets_at), sleep, clock)
 
 

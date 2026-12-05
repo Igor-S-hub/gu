@@ -26,3 +26,6 @@ See spec: user stories 36–38, 42.
 - `runner._gate` runs before each пачка: if either window is at/above the threshold it prints `ЛИМИТ: окно ..., сброс ..., ждём до ...`, sleeps until `resetsAt` + 2 min and re-reads both windows. `sleep`, `clock`, `limits` are injectable.
 - A `usage_limit` failure no longer stops the run: the answer is discarded (nothing written), the run waits for the exhausted window reset + 2 min and redoes the пачка.
 - `usage.jsonl` records carry `usedPercent` with `5h` and `week`.
+- Verified 2026-12-05: one read-only `account/rateLimits/read` call against the real `codex app-server` returned `result.rateLimits.primary/secondary` with `usedPercent`, `windowDurationMins` (300 / 10080), `resetsAt` (epoch seconds); shape is documented in the `engine.py` docstring.
+- `usedPercent` in `usage.jsonl` comes from the gate reading taken before the call, not after it.
+- A stale `resetsAt` still waits at least the 2 min margin; after a usage-limit error with no window over the threshold, the window with the highest `usedPercent` is waited on.

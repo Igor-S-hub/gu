@@ -24,6 +24,8 @@ Limit read (`codex app-server`, JSON-RPC lines on stdio, verified read-only agai
         "resetsAt":1796528152},"secondary":{"usedPercent":0,"windowDurationMins":10080,
         "resetsAt":1796988206},"credits":{..},"planType":"plus",..},"rateLimitResetCredits":{..},..}}
 
+Observed 2026-12-05 (one read-only call, real server, plan plus): the response above with
+primary 2% / 300 min and secondary 0% / 10080 min.
 `resetsAt` is epoch seconds. Only `account/rateLimits/read` is ever sent: the reset-credit
 data in the response is ignored and no method that could spend a credit is ever called.
 

@@ -308,3 +308,26 @@ def test_usage_jsonl_records_used_percent_of_both_windows(repo):
     inv = engine.build_invocation("translator", root / "role.md", "m", "medium", "x")
     engine.append_usage(p, inv, engine.Result("t", "s", engine.Tokens(), 0, 1), seen_extra[0])
     assert json.loads(p.read_text())["usedPercent"] == {"5h": 12.5, "week": 34}
+
+
+def test_stale_reset_time_still_sleeps_the_margin(repo):
+    root, cfg = repo
+    chs = chapters()
+    reads = [engine.Limits(win(90, 100), win(1, mins=10080)), engine.Limits(win(1), win(1, mins=10080))]
+    sleeps = []
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
+               sleep=sleeps.append, clock=lambda: 5000.0, limits=lambda: reads.pop(0))
+    assert sleeps == [120.0]
+
+
+def test_after_usage_limit_error_without_window_over_threshold_waits_on_highest_used(repo):
+    root, cfg = repo
+    chs = chapters()
+    err = engine.Result(None, "s", engine.Tokens(), 1, 0.1, engine.Failure("usage_limit", "usage limit"))
+    answers = [err, engine.Result(good_answer(chs[:2]), "s2", engine.Tokens(), 0, 1)]
+    low = engine.Limits(win(10, 9000), win(50, 4000, 10080))
+    reads = [low, low, engine.Limits(win(1), win(1, mins=10080))]
+    sleeps = []
+    runner.run(cfg, chs, root, call=lambda inv, u, extra=None: answers.pop(0), limit_chapters=1,
+               sleep=sleeps.append, clock=lambda: 1000.0, limits=lambda: reads.pop(0))
+    assert sleeps == [4000 + 120 - 1000]
