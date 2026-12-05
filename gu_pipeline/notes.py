@@ -2,9 +2,10 @@
 The call only returns verdicts; the script edits files.
 
 Which footnotes are new (no state file): `notes-review/NNNN.md` (NNNN = the boundary, as `arbiter/NNNN.md`) is the
-proof the run happened and holds the line `Просмотрено до главы: N`. A run reviews the footnotes of the translated
-глав with a global number above the N of the latest earlier report (0 when there is none) up to the last committed
-глава. A passed boundary without a report is a missed run and is caught up first on resume. No footnotes: the
+proof the run happened. It holds the line `Просмотрено до главы: N` and one line `Рассмотрено: [глава, "text"]`
+per footnote seen (and per replaced text). A run reviews the footnotes of the translated глав up to the last
+committed глава whose (глава, text) is in no earlier report, so footnotes a ретроправка added to an already
+reviewed глава are sent too. A passed boundary without a report is a missed run and is caught up first on resume. No footnotes: the
 file is still written, without a call.
 
 Answer (strict; anything else is unparseable, retried once, then the run stops):
@@ -30,6 +31,7 @@ Applying: `delete` removes the mark and the definition; `note` swaps the whole n
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -57,14 +59,16 @@ def missing_boundaries(root: Path, period: int, done_upto: int) -> list[int]:
     return [b for b in range(period, done_upto + 1, period) if not (root / report_path(b)).exists()]
 
 
-def reviewed_upto(root: Path, boundary: int) -> int:
-    """The глава number the latest report below `boundary` reviewed up to (0 when there is none)."""
-    best = 0
+_SEEN = re.compile(r"^Рассмотрено: (\[.*\])$", re.M)
+
+
+def reviewed(root: Path, boundary: int) -> set[tuple[int, str]]:
+    """(глава, note text) of every footnote seen by the reports below `boundary`."""
+    out: set[tuple[int, str]] = set()
     for f in sorted((root / NOTES_DIR).glob("*.md")) if (root / NOTES_DIR).is_dir() else []:
         if f.stem.isdigit() and int(f.stem) < boundary:
-            m = _UPTO.search(f.read_text(encoding="utf-8"))
-            best = max(best, int(m.group(1)) if m else 0)
-    return best
+            out |= {(g, t) for g, t in map(json.loads, _SEEN.findall(f.read_text(encoding="utf-8")))}
+    return out
 
 
 _ANSWER = re.compile(r"\A\s*<verdicts>\n(.*?)</verdicts>\s*<log>\n(.*?)</log>\s*\Z", re.S)
@@ -94,12 +98,12 @@ def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str
     return out, m.group(2).strip()
 
 
-def collect(chapters: list[Chapter], root: Path, after: int, upto: int) -> list[dict]:
-    """Footnotes of translated глав in (after, upto], numbered from 1 in the order of the text."""
+def collect(chapters: list[Chapter], root: Path, seen: set[tuple[int, str]], upto: int) -> list[dict]:
+    """Footnotes of translated глав up to `upto` not in `seen`, numbered from 1 in the order of the text."""
     items: list[dict] = []
     for ch in chapters:
         path = out_path(root, ch)
-        if not (after < ch.global_number <= upto) or not path.exists():
+        if ch.global_number > upto or not path.exists():
             continue
         _, body, notes = arbiter.split_translation(path.read_text(encoding="utf-8"))
         defs = {int(m.group(1)): m.group(2) for m in map(_DEF.match, notes) if m}
@@ -107,7 +111,7 @@ def collect(chapters: list[Chapter], root: Path, after: int, upto: int) -> list[
             continue
         for n, p in enumerate(body, 1):
             for k in map(int, _MARK.findall(p)):
-                if k in defs:
+                if k in defs and (ch.global_number, defs[k]) not in seen:
                     items.append({"id": len(items) + 1, "chapter": ch.global_number, "n": n, "mark": k,
                                   "original": ch.paragraphs[n - 1], "translation": p, "text": defs[k]})
     return items
@@ -129,6 +133,12 @@ def _ask(cfg: Config, root: Path, message: str, ids: set[int], step_call, bounda
     raise HardStop(f"note_reviewer: unparseable answer twice ({err})", res.session_id)
 
 
+def _replace_outside_marks(p: str, old: str, new: str) -> str:
+    """Replace `old` by `new` in the text between footnote marks (the caller checked it occurs exactly once)."""
+    parts = re.split(r"(\[\^\d+\])", p)
+    return "".join(x if _MARK.fullmatch(x) else x.replace(old, new) for x in parts)
+
+
 def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]]) -> tuple[str | None, list[str], list[dict]]:
     """The new text of one глава (None: nothing changed or rejected), report lines, флаги."""
     heading, body, notes = arbiter.split_translation(text)
@@ -139,7 +149,7 @@ def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]]) -> tuple[str 
         n, k = it["n"], it["mark"]
         where = f"- №{it['id']} (глава {ch.global_number:04d}, [{n}]): "
         if v[0] == "delete":
-            body[n - 1] = re.sub(rf"\[\^{k}\]", "", body[n - 1])
+            body = [re.sub(rf"\[\^{k}\]", "", p) for p in body]  # every mark, not only in paragraph n
             defs.pop(k, None)
             lines.append(where + "примечание удалено")
         elif v[0] == "note":
@@ -147,12 +157,12 @@ def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]]) -> tuple[str 
             lines.append(where + "текст примечания заменён")
         elif v[0] == "phrase":
             old, new = v[1], mechanics._yo(v[2])
-            if body[n - 1].count(old) != 1 or "[^" in old + new:
+            if sum(x.count(old) for x in re.split(r"\[\^\d+\]", body[n - 1])) != 1 or "[^" in old + new:
                 flags.append(flag("note_review", ch.global_number, n,
                                   f"phrase replacement not applied (no exact single match): {old} -> {new}"))
                 lines.append(where + "фраза не найдена точно, флаг")
             else:
-                body[n - 1] = body[n - 1].replace(old, new)
+                body[n - 1] = _replace_outside_marks(body[n - 1], old, new)
                 lines.append(where + f"фраза заменена: {old} -> {new}")
     title = _TITLE.match(heading)
     parsed = mirror.ParsedChapter(ch.global_number, title.group(1) if title else heading,
@@ -169,7 +179,7 @@ def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]]) -> tuple[str 
 def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int, done_upto: int, step_call,
                  style: str) -> None:
     """One рецензент run for `boundary`: ask, apply, write `notes-review/NNNN.md`, commit. Raises HardStop."""
-    items = collect(chapters, root, reviewed_upto(root, boundary), done_upto)
+    items = collect(chapters, root, reviewed(root, boundary), done_upto)
     verdicts: dict[int, tuple] = {}
     log, sid = "новых примечаний нет, вызова рецензента не было", None
     if items:
@@ -191,7 +201,10 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
         if new is not None:
             contents[str(path.relative_to(root))] = new
     kept = sum(1 for it in items if verdicts.get(it["id"], ("keep",))[0] == "keep")
+    seen = [(it["chapter"], it["text"]) for it in items]
+    seen += [(it["chapter"], mechanics._yo(verdicts[it["id"]][1])) for it in items if verdicts.get(it["id"], ("",))[0] == "note"]
     report = [f"# Рецензент примечаний, граница {boundary:04d}", "", f"Просмотрено до главы: {done_upto}",
+              *(f"Рассмотрено: {json.dumps(list(x), ensure_ascii=False)}" for x in seen),
               f"Примечаний: {len(items)}, оставлено: {kept}", "", "## Решения", "", *(lines or ["- изменений нет"]), "",
               "## Журнал рецензента", "", log, ""]
     if flags:

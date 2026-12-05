@@ -145,3 +145,33 @@ def test_parse_rejects_bad_id_duplicates_and_bad_phrase():
         notes.parse_answer(verdicts("1 | keep", "1 | delete"), {1})
     with pytest.raises(notes.NotesError):
         notes.parse_answer(verdicts("1 | phrase | a"), {1})
+
+
+def test_note_added_later_to_an_already_reviewed_chapter_is_sent(repo):
+    call, seen = calls(*batches(), verdicts("1 | keep", "2 | keep", "3 | keep"))
+    runner.run(cfg_for(repo), chs(), repo, call=call)
+    p = repo / "translation/ru/volume 1/1.md"
+    p.write_text(p.read_text(encoding="utf-8").replace("Один[^1].", "Один[^1][^3].") + "\n[^3]: Поздняя заметка\n",
+                 encoding="utf-8")
+    git(repo, "commit", "-qam", "retropravka added a note")
+    more = chs() + [Chapter(1, 5, 5, "t5", ["庚。"], 100), Chapter(1, 6, 6, "t6", ["辛。"], 100)]
+    call2, seen2 = calls(answer(more[4:]), verdicts("1 | keep"))
+    runner.run(cfg_for(repo), more, repo, call=call2)
+    [rev] = reviews(seen2)
+    assert "Поздняя заметка" in rev.stdin and "Заметка А" not in rev.stdin
+
+
+def test_delete_removes_every_mark_of_the_note(repo):
+    texts = {(1, 1): "Один[^1].", (1, 2): "Два[^1]."}
+    first = with_notes(answer(chs()[:2], texts), {1: ["[^1]: Общая заметка"]})
+    call, _ = calls(first, answer(chs()[2:]), verdicts("1 | delete", "2 | keep"))
+    runner.run(cfg_for(repo), chs(), repo, call=call)
+    assert "[^" not in tr(repo, 1) and "Общая заметка" not in tr(repo, 1)
+
+
+def test_phrase_does_not_match_inside_footnote_marks(repo):
+    call, _ = calls(*batches(), verdicts("1 | phrase | 1 | 9"))
+    runner.run(cfg_for(repo), chs(), repo, call=call)
+    assert "Один[^1]." in tr(repo, 1)
+    [rec] = read_flags(repo)
+    assert rec["check"] == "note_review" and rec["chapter"] == 1
