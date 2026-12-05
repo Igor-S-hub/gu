@@ -59,6 +59,7 @@ def hard(parsed: list[ParsedChapter], expected: list[Chapter]) -> list[Finding]:
 
 
 MAX_FOOTNOTES = 10
+MAX_MISSING_PARAGRAPHS = 5  # term_missing remarks per entry: the first paragraphs where the term occurs
 _WORD = re.compile(r"[\w-]+")
 _MARK = re.compile(r"\[\^\d+\]")
 
@@ -96,6 +97,29 @@ def _lemma_seq(text: str) -> list[frozenset[str]]:
     return [_lemmas(w) for w in _words(text)]
 
 
+def _longest_match_entries(text: str, tb: Termbase) -> set[int]:
+    """The ids of the current entries found in `text` by longest match, like Termbase.find (core included):
+    a key inside a longer key's match (古月 in 古月方源) does not count."""
+    index = {}
+    for e in tb.entries:
+        if e.status == CURRENT:
+            for k in (e.zh, *e.aliases):
+                if len(k) > 1:
+                    index.setdefault(k, e)
+    by_first: dict[str, list[str]] = {}
+    for k in sorted(index, key=len, reverse=True):
+        by_first.setdefault(k[0], []).append(k)
+    found, i = [], 0
+    while i < len(text):
+        k = next((k for k in by_first.get(text[i], ()) if text.startswith(k, i)), None)
+        if k is None:
+            i += 1
+        else:
+            found.append(index[k])
+            i += len(k)
+    return {id(e) for e in found}
+
+
 def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = True) -> list[Finding]:
     """Soft findings of one accepted глава (`detail` is `[n] excerpt`, n = the paragraph to fix).
 
@@ -111,6 +135,7 @@ def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = T
         return out
     paras = [(n, text, _lemma_seq(text)) for n, text in sorted(parsed.paragraphs)]
     whole = [w for _, _, seq in paras for w in seq]
+    occurring = [_longest_match_entries(p, tb) for p in original.paragraphs]
     for e in tb.entries:
         term = _lemma_seq(e.ru)
         if e.status == OBSOLETE:
@@ -121,8 +146,7 @@ def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = T
                     out.append(Finding("term_obsolete", parsed.id, f"[{n}] {e.ru} -> {text[:80]}"))
                     break
         elif e.status == CURRENT:
-            keys = [k for k in (e.zh, *e.aliases) if len(k) > 1]
-            at = next((i for i, p in enumerate(original.paragraphs, 1) if any(k in p for k in keys)), None)
-            if at is not None and not _contains(whole, term):
-                out.append(Finding("term_missing", parsed.id, f"[{at}] {e.zh} -> {e.ru}"))
+            at = [i for i, found in enumerate(occurring, 1) if id(e) in found]
+            if at and not _contains(whole, term):
+                out += [Finding("term_missing", parsed.id, f"[{i}] {e.zh} -> {e.ru}") for i in at[:MAX_MISSING_PARAGRAPHS]]
     return out

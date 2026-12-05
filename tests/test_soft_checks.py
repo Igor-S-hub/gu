@@ -60,3 +60,13 @@ def test_more_than_ten_footnotes_is_a_flag_ten_is_not():
     ten = [(i, "x") for i in range(1, 11)]
     assert soft(["甲。"], ["Раз."], ten) == []
     assert soft(["甲。"], ["Раз."], ten + [(11, "x")]) == [("footnotes_many", "11")]
+
+
+def test_shorter_key_inside_a_longer_key_does_not_raise_term_missing():
+    tb = Termbase([Entry("古月", "Гу Юэ", "организация"), Entry("古月方源", "Гу Юэ Фан Юань", "персонаж")])
+    assert soft(["古月方源来了。"], ["Пришёл Гу Юэ Фан Юань."], tb=tb) == []
+    assert soft(["古月方源来了。", "古月。"], ["Пришёл Гу Юэ Фан Юань.", "Клан."], tb=tb) == []
+
+
+def test_term_missing_points_at_every_paragraph_with_the_key():
+    assert soft(["春秋蝉。", "乙。", "春秋蝉。"], ["Раз.", "Два.", "Три."]) == [("term_missing", "[1]"), ("term_missing", "[3]")]
