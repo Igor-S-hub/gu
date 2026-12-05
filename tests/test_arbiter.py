@@ -1,0 +1,250 @@
+"""Арбитр and ретроправка in the run loop, with a fake Engine and a throwaway git repo."""
+
+import json
+import subprocess
+
+import pytest
+
+from gu_pipeline import arbiter, config, engine, runner, termbase
+from gu_pipeline.config import Config, Step
+from gu_pipeline.corpus import Chapter
+
+from test_run_loop import commits, win
+from test_chronicler import read_flags
+
+OLD, NEW = "Весенняя Осенняя Цикада", "Цикада Весны и Осени"
+TERM = f"春秋蝉 | {OLD} | гу | | 1\n"
+QUEUE = "0001 | objection | 春秋蝉 — Цикада Весны и Осени — так естественнее\n"
+LOG = "Решено заменить вариант: новый точнее."
+CHANGE = f"<decisions>\n1 | change | 春秋蝉 | {NEW}\n</decisions>\n<log>\n{LOG}\n</log>\n"
+KEEP = "<decisions>\n1 | keep\n</decisions>\n<log>\nОставляем как есть.\n</log>\n"
+
+
+def chs():
+    return [Chapter(1, 1, 1, "t1", ["春秋蝉飞。", "乙。"], 100), Chapter(1, 2, 2, "t2", ["丙。"], 100),
+            Chapter(1, 3, 3, "t3", ["春秋蝉。", "丁。", "戊。"], 100), Chapter(1, 4, 4, "t4", ["己。"], 100)]
+
+
+def answer(chapters, texts=None):
+    texts = texts or {}
+    return "".join(
+        f'<chapter id="{c.global_number:04d}">\n<title>Заголовок {c.number}</title>\n'
+        + "".join(f"[{i}] {texts.get((c.global_number, i), f'Абзац {i}.')}\n"
+                  for i in range(1, len(c.paragraphs) + 1)) + "</chapter>\n" for c in chapters)
+
+
+T1 = {(1, 1): f"{OLD} летит.", (3, 1): f"{OLD} здесь."}
+
+
+def two_batches():
+    return [answer(chs()[:2], T1), answer(chs()[2:], T1)]
+
+
+@pytest.fixture(autouse=True)
+def no_real_codex(monkeypatch):
+    monkeypatch.setattr(engine, "read_limits", lambda: engine.Limits(win(1), win(1, mins=10080)))
+
+
+def git(root, *a):
+    return subprocess.run(["git", *a], cwd=root, check=True, capture_output=True, text=True).stdout
+
+
+def make_cfg(root, period=3, arbiter=True, term_check=True):
+    steps = {n: Step("m", "low", root / "role.md") for n in ("translator", "pravka")}
+    if arbiter:
+        steps |= {"arbiter": Step("ma", "medium", root / "role.md"), "retropravka": Step("mr", "low", root / "role.md")}
+    return Config(250, root / "style.md", steps, term_check=term_check, arbiter_period=period)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    (tmp_path / "role.md").write_text("role")
+    (tmp_path / "style.md").write_text("STYLE-TEXT")
+    (tmp_path / "termbase.txt").write_text(TERM)
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "user.email", "t@example.com")
+    git(tmp_path, "config", "user.name", "t")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "init")
+    return tmp_path
+
+
+def queued(root, text=QUEUE):
+    (root / "arbiter-queue.txt").write_text(text)
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "queue")
+
+
+def calls(*answers):
+    answers, seen = list(answers), []
+
+    def call(inv, usage_path, extra=None):
+        seen.append(inv)
+        a = answers.pop(0)
+        if isinstance(a, engine.Result):
+            return a
+        res = engine.Result(a, f"sid-{len(seen)}", engine.Tokens(1, 0, 1, 0), 0, 1.0)
+        engine.append_usage(usage_path, inv, res, extra)
+        return res
+    return call, seen
+
+
+def read(root, f):
+    return (root / f).read_text(encoding="utf-8")
+
+
+def tr(root, n):
+    return read(root, f"translation/ru/volume 1/{n}.md")
+
+
+# --- boundary rule and the report file ---
+
+def test_period_defaults_to_50_and_arbiter_needs_retropravka(tmp_path):
+    from test_mechanics_config import card_cfg
+    assert config.load(card_cfg(tmp_path, steps=())).arbiter_period == 50
+    other = tmp_path / "o"
+    other.mkdir()
+    assert config.load(card_cfg(other, extra="arbiter_period = 20\n", steps=())).arbiter_period == 20
+    third = tmp_path / "p"
+    third.mkdir()
+    with pytest.raises(config.ConfigError, match="retropravka"):
+        config.load(card_cfg(third, steps=("arbiter",)))
+    fourth = tmp_path / "q"
+    fourth.mkdir()
+    assert config.load(card_cfg(fourth, steps=("arbiter", "retropravka"))).arbiter_enabled
+
+
+def test_boundary_fires_at_first_pachka_reaching_the_multiple_even_when_it_skips_it(repo):
+    call, seen = calls(*two_batches())
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call, limit_chapters=2)
+    assert not (repo / "arbiter").exists()  # #2 < 3
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert (repo / "arbiter/0003.md").exists()  # the пачка 3-4 reached 3
+    assert not (repo / "arbiter/0006.md").exists()
+
+
+def test_empty_queue_writes_the_report_without_a_call_and_commits_it_alone(repo):
+    call, seen = calls(*two_batches())
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert [i.step for i in seen] == ["translator", "translator"]
+    assert "0003" in read(repo, "arbiter/0003.md")
+    assert commits(repo)[0].startswith("arbiter") and commits(repo)[1].startswith("translate")
+    assert git(repo, "show", "--name-only", "--format=").split() == ["arbiter/0003.md"]
+
+
+def test_missed_run_is_caught_up_first_on_resume(repo):
+    call, _ = calls(*two_batches())
+    runner.run(make_cfg(repo, period=3, arbiter=False), chs(), repo, call=call)
+    assert not (repo / "arbiter").exists()
+    queued(repo)
+    more = chs() + [Chapter(1, 5, 5, "t5", ["庚。"], 100)]
+    call, seen = calls(KEEP, answer(more[4:]))
+    runner.run(make_cfg(repo, period=3), more, repo, call=call)
+    assert [i.step for i in seen] == ["arbiter", "translator"]
+    assert (repo / "arbiter/0003.md").exists()
+
+
+def test_catch_up_with_nothing_left_to_translate(repo):
+    call, _ = calls(*two_batches())
+    runner.run(make_cfg(repo, period=3, arbiter=False), chs(), repo, call=call)
+    call, seen = calls()
+    assert runner.run(make_cfg(repo, period=3), chs(), repo, call=call) == 0
+    assert (repo / "arbiter/0003.md").exists() and seen == []
+
+
+# --- the арбитр call ---
+
+def test_arbiter_gets_excerpts_of_original_and_translation_and_keep_changes_nothing(repo):
+    queued(repo)
+    call, seen = calls(*two_batches(), KEEP)
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    arb = [i for i in seen if i.step == "arbiter"]
+    assert len(arb) == 1 and len(seen) == 3
+    msg = arb[0].stdin
+    assert "春秋蝉飞。" in msg and f"{OLD} летит." in msg and "так естественнее" in msg
+    assert "丙。" not in msg
+    assert msg.index("STYLE-TEXT") < msg.index("春秋蝉飞。")
+    assert read(repo, "termbase.txt") == TERM
+    assert read(repo, "arbiter-queue.txt") == ""
+    assert "Оставляем как есть." in read(repo, "arbiter/0003.md")
+    assert tr(repo, 1).count(OLD) == 1
+
+
+def test_variant_change_obsoletes_old_and_fixes_only_sentences_with_the_term(repo):
+    queued(repo)
+    call, seen = calls(*two_batches(), CHANGE, f"[1] {NEW} летит.", f"[1] {NEW} здесь.")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert [i.step for i in seen] == ["translator", "translator", "arbiter", "retropravka", "retropravka"]
+    tb = termbase.Termbase.load(repo / "termbase.txt")
+    assert [(e.ru, e.status) for e in tb.entries] == [(OLD, "устаревший"), (NEW, "действующий")]
+    assert f"{NEW} летит." in tr(repo, 1) and OLD not in tr(repo, 1) + tr(repo, 3)
+    assert "Абзац 2." in tr(repo, 1)  # untouched
+    assert "丙。" not in seen[3].stdin + seen[4].stdin  # глава 2 has no term: no call
+    retro = seen[3].stdin
+    assert "春秋蝉飞。" in retro and OLD in retro and NEW in retro and "STYLE-TEXT" in retro
+    assert LOG in read(repo, "arbiter/0003.md")
+    assert not (repo / "flags.jsonl").exists()
+    assert commits(repo)[0].startswith("arbiter")
+    files = git(repo, "show", "--name-only", "--format=").splitlines()
+    assert {"arbiter/0003.md", "termbase.txt", "arbiter-queue.txt", "translation/ru/volume 1/1.md",
+            "translation/ru/volume 1/3.md"} == set(files)
+    assert git(repo, "status", "--porcelain", "-uno").strip() == ""
+
+
+def test_leftover_old_variant_after_retropravka_becomes_a_flag(repo):
+    queued(repo)
+    call, _ = calls(*two_batches(), CHANGE, f"[1] {NEW} летит.", f"[1] {OLD} опять.")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    [rec] = read_flags(repo)
+    assert rec["check"] == "term_obsolete" and rec["chapter"] == 3 and rec["n"] == 1
+
+
+def test_retropravka_answer_touching_other_paragraphs_is_ignored_and_flagged(repo):
+    queued(repo)
+    bad = f"[1] {NEW} здесь.\n[3] Чужое."
+    call, _ = calls(*two_batches(), CHANGE, f"[1] {NEW} летит.", bad)
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert OLD in tr(repo, 3) and "Чужое" not in tr(repo, 3)
+    assert {r["check"] for r in read_flags(repo)} == {"retropravka", "term_obsolete"}
+
+
+def test_term_check_off_skips_the_confirmation(repo):
+    queued(repo)
+    call, _ = calls(*two_batches(), CHANGE, f"[1] {NEW} летит.", f"[1] {OLD} опять.")
+    runner.run(make_cfg(repo, period=3, term_check=False), chs(), repo, call=call)
+    assert not (repo / "flags.jsonl").exists()
+
+
+def test_unknown_term_is_rejected_with_a_note_and_changes_nothing(repo):
+    queued(repo)
+    ans = ("<decisions>\n1 | change | 不存在 | Нечто\n</decisions>\n<log>\nПопытка.\n</log>\n")
+    call, seen = calls(*two_batches(), ans)
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert read(repo, "termbase.txt") == TERM and len(seen) == 3
+    assert "отклонено" in read(repo, "arbiter/0003.md")
+
+
+@pytest.mark.parametrize("bad", ["", "мусор", "<decisions>\n</decisions>", "<decisions>\n9 | keep\n</decisions>\n<log>\nx\n</log>",
+                                 "<decisions>\n1 | maybe\n</decisions>\n<log>\nx\n</log>",
+                                 "<decisions>\n1 | keep\n</decisions>\n<log>\n\n</log>"])
+def test_unparseable_arbiter_answer_twice_stops_and_keeps_the_queue(repo, bad):
+    queued(repo)
+    call, seen = calls(*two_batches(), bad, bad)
+    with pytest.raises(runner.HardStop, match="arbiter"):
+        runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert [i.step for i in seen].count("arbiter") == 2
+    assert read(repo, "arbiter-queue.txt") == QUEUE and not (repo / "arbiter").exists()
+    assert git(repo, "status", "--porcelain", "-uno").strip() == ""
+
+
+def test_arbiter_and_retropravka_are_their_own_steps_in_usage_jsonl(repo):
+    queued(repo)
+    call, _ = calls(*two_batches(), CHANGE, f"[1] {NEW} летит.", f"[1] {NEW} здесь.")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    rows = [json.loads(ln) for ln in read(repo, "usage.jsonl").splitlines()]
+    assert [r["step"] for r in rows] == ["translator", "translator", "arbiter", "retropravka", "retropravka"]
+
+
+def test_parse_format():
+    d, log = arbiter.parse_answer("<decisions>\n1 | keep\n2 | change | 甲乙 | Ру\n</decisions>\n<log>\nЖурнал\n</log>\n", {1, 2})
+    assert [(x.id, x.kind, x.zh, x.ru) for x in d] == [(1, "keep", "", ""), (2, "change", "甲乙", "Ру")] and log == "Журнал"

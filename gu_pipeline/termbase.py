@@ -185,3 +185,34 @@ def read_queue(path: Path | str) -> list[tuple[int, str, str]]:
                 raise TermbaseError(f"{path}: bad queue line {ln[:80]!r}")
             rows.append((int(f[0]), f[1], f[2]))
     return rows
+
+
+def supersede(tb: Termbase, zh: str, new_ru: str) -> tuple[Entry, Entry, Entry] | None:
+    """A variant change in memory: the current entry with this zh becomes `устаревший` (and not core) and a
+    new current entry with `new_ru` is appended (same type, note, first chapter, aliases, core).
+    Returns (before, old, new), or None when no current entry has this zh."""
+    old = next((e for e in tb.entries if e.zh == zh and e.status == CURRENT), None)
+    if old is None:
+        return None
+    before = Entry(**vars(old))
+    new = Entry(old.zh, new_ru, old.type, old.note, old.first, old.aliases, CURRENT, old.core)
+    old.status, old.core = OBSOLETE, False
+    tb.entries.append(new)
+    return before, old, new
+
+
+def rewrite_text(text: str, before: Entry, old: Entry, new: Entry) -> str:
+    """The file text after `supersede`: the line of `before` is replaced in place by `old`, `new` is appended.
+    Comments, blank lines and hand edits elsewhere survive."""
+    out, hit = [], False
+    for ln in text.splitlines():
+        if not hit and ln.strip() and not ln.lstrip().startswith("#"):
+            try:
+                if parse_line(ln) == before:
+                    ln, hit = old.line(), True
+            except TermbaseError:
+                pass
+        out.append(ln)
+    if not hit:
+        raise TermbaseError(f"line of {before.zh} not found in the termbase file")
+    return "\n".join(out + [new.line()]) + "\n"

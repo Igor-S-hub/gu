@@ -8,6 +8,9 @@
     [steps.translator]
     model = "..."; effort = "medium"; role_file = "roles/translator.md"
 
+    arbiter_period = 50                # арбитр/ретроправка every N глав (global number), default 50
+
+The арбитр is on when `[steps.arbiter]` is present; it then needs `[steps.retropravka]` (the fix call).
 The карточка is on when `[steps.chronicler]` (летописец) is present; it then needs `[steps.plot_shrink]`
 (the "shorten the plot to N" call) as well.
 
@@ -51,6 +54,11 @@ class Config:
     limit_threshold: float = 80.0  # percent; a window at or above it pauses the run
     term_check: bool = True  # soft term check + правка; needs [steps.pravka]
     plot_limit_tokens: int = 1500  # карточка plot limit in estimated tokens
+    arbiter_period: int = 50  # the арбитр runs at the first пачка boundary reaching each multiple
+
+    @property
+    def arbiter_enabled(self) -> bool:
+        return "arbiter" in self.steps
 
     @property
     def card_enabled(self) -> bool:
@@ -82,5 +90,10 @@ def load(path: Path | str = "pipeline.toml") -> Config:
         raise ConfigError(f"config {path}: term_check is on but [steps.pravka] is missing")
     if "chronicler" in steps and "plot_shrink" not in steps:
         raise ConfigError(f"config {path}: [steps.chronicler] is set but [steps.plot_shrink] is missing")
+    if "arbiter" in steps and "retropravka" not in steps:
+        raise ConfigError(f"config {path}: [steps.arbiter] is set but [steps.retropravka] is missing")
+    period = int(raw.get("arbiter_period", 50))
+    if period < 1:
+        raise ConfigError(f"config {path}: arbiter_period must be positive")
     return Config(batch_hanzi, style, steps, float(raw.get("limit_threshold", 80)), term_check,
-                  int(raw.get("plot_limit_tokens", 1500)))
+                  int(raw.get("plot_limit_tokens", 1500)), period)

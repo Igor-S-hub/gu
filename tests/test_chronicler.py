@@ -197,3 +197,21 @@ def test_without_chronicler_step_the_card_is_not_used(repo):
     call, seen = calls(good_answer(chs()))
     runner.run(cfg, chs(), root, call=call)
     assert [i.step for i in seen] == ["translator"] and PLOT not in seen[0].stdin
+
+
+def test_key_uniqueness_error_keeps_its_text_in_the_stop_reason(repo):
+    root, cfg = repo
+    clash = "<plot>\nX\n</plot>\n<characters>\n方源 | 方正 | Фан Юань | муж | 1 |\n</characters>\n"
+    call, _ = calls(good_answer(chs()), clash, clash)
+    with pytest.raises(runner.HardStop) as e:
+        runner.run(cfg, chs(), root, call=call)
+    assert "方正" in e.value.reason and "used twice" in e.value.reason
+
+
+def test_chronicler_stop_still_records_the_soft_flags_already_collected(repo):
+    root, cfg = repo
+    notes = "<notes>\n" + "".join(f"[^{i}]: n{i}\n" for i in range(1, 12)) + "</notes>\n"
+    call, _ = calls(good_answer(chs()).replace("</chapter>", notes + "</chapter>"), "мусор", "мусор")
+    with pytest.raises(runner.HardStop):
+        runner.run(cfg, chs(), root, call=call)
+    assert {r["check"] for r in read_flags(root)} >= {"footnotes_many", "chronicler"}

@@ -75,3 +75,33 @@ def pravka(style: str, termbase: Termbase, chapter: Chapter, parsed: mirror.Pars
             + "".join(f"<paragraph n=\"{m}\">\n<original>{chapter.paragraphs[m - 1]}</original>\n"
                       f"<translation>[{m}] {ru.get(m, '')}</translation>\n</paragraph>\n" for m in show)
             + "</chapter>\n")
+
+
+def arbiter(style: str, items: list[dict]) -> str:
+    """`style.md` first, then one `<item id=".." chapter=".." kind="..">` per queued item: its text, the current
+    variant(s) and the excerpts (paragraph n of the оригинал and of the translation) pulled by the script.
+    The answer format is described in `arbiter.py` (`<decisions>` and `<log>`)."""
+    out = style.rstrip() + "\n\n"
+    for it in items:
+        out += f'<item id="{it["id"]}" chapter="{it["chapter"]:04d}" kind="{it["kind"]}">\n{it["text"]}\n'
+        out += "".join(f"current: {c}\n" for c in it["current"])
+        out += "".join(f'<excerpt n="{n}">\n<original>{o}</original>\n<translation>{t}</translation>\n</excerpt>\n'
+                       for n, o, t in it["excerpts"])
+        out += "</item>\n"
+    return out
+
+
+def retropravka(style: str, termbase: Termbase, chapter: Chapter, ru: list[str], zh: str, old: str, new: str,
+                bad: list[int]) -> str:
+    """`style.md` and `<glossary>` first, then the variant change and the paragraphs with the term (to fix)
+    with their ±NEIGHBOURS neighbours as context. The answer: only the corrected `[n]` paragraphs."""
+    show = sorted({m for n in bad for m in range(n - NEIGHBOURS, n + NEIGHBOURS + 1)
+                   if 1 <= m <= len(chapter.paragraphs)})
+    glossary = termbase.glossary("\n".join(chapter.paragraphs[m - 1] for m in show))
+    return (style.rstrip() + "\n\n" + glossary
+            + f"<change>\n{zh}: replace `{old}` with `{new}` (in any word form), only in the paragraphs to fix: "
+            + ", ".join(f"[{n}]" for n in bad) + "\n</change>\n\n"
+            + f'<chapter id="{chapter.global_number:04d}">\n'
+            + "".join(f"<paragraph n=\"{m}\">\n<original>{chapter.paragraphs[m - 1]}</original>\n"
+                      f"<translation>[{m}] {ru[m - 1]}</translation>\n</paragraph>\n" for m in show)
+            + "</chapter>\n")

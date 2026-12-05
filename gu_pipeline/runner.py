@@ -1,6 +1,6 @@
 """Run loop: переводчик -> hard checks -> mechanics -> soft checks/правка -> летописец -> write files -> commit.
 
-The limit gate waits before each пачка; a usage-limit error redoes the пачка after the reset. Soft checks, one правка per глава, the летописец (карточка) and флаги run before the files are written. Later tickets add летописец, merge and periodic steps.
+The limit gate waits before each пачка; a usage-limit error redoes the пачка after the reset. Soft checks, one правка per глава, the летописец (карточка) and флаги run before the files are written. The арбитр and ретроправка (`arbiter.py`) run at period boundaries, after the пачка commit.
 Git and the translation files are the only state: the next глава is the first without a file.
 Nothing is written until the whole пачка passed the hard checks, so a stop leaves nothing behind.
 """
@@ -14,31 +14,11 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import batcher, card, checks, engine, ledger, mechanics, mirror, prompt, termbase
+from . import arbiter, batcher, card, checks, engine, ledger, mechanics, mirror, prompt, termbase
 from .config import Config
 from .corpus import Chapter
 
-OUT_DIR = "translation/ru"
-TERMBASE_FILE = "termbase.txt"
-QUEUE_FILE = "arbiter-queue.txt"
-
-
-class HardStop(Exception):
-    """A hard failure: the run stops and the uncommitted пачка is discarded."""
-
-    def __init__(self, reason: str, session_id: str | None = None, flags: list[dict] | None = None):
-        super().__init__(f"{reason} (session_id {session_id})")
-        self.reason, self.session_id = reason, session_id
-        # one dict per defect: check, chapter (None = whole пачка), n, excerpt
-        self.flags = flags or [flag(reason.split(":")[0], None, None, reason)]
-
-
-def flag(check: str, chapter: int | None, n: int | None, excerpt: str) -> dict:
-    return {"check": check, "chapter": chapter, "n": n, "excerpt": excerpt[:300]}
-
-
-def out_path(root: Path, ch: Chapter) -> Path:
-    return root / OUT_DIR / f"volume {ch.volume}" / f"{ch.number}.md"
+from .common import HardStop, OUT_DIR, QUEUE_FILE, TERMBASE_FILE, flag, out_path  # noqa: F401
 
 
 def pending(chapters: list[Chapter], root: Path) -> list[Chapter]:
@@ -69,6 +49,11 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         if dirty:
             raise HardStop(f"uncommitted files under {OUT_DIR}, clean them first:\n{dirty[:500]}")
     done = 0
+    step_call = lambda inv, extra: _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock)
+    if not dry_run:  # a missed арбитр run is caught up first
+        left = pending(chapters, root)
+        _periodic(cfg, chapters, root, left[0].global_number - 1 if left else chapters[-1].global_number if chapters else 0,
+                  step_call, style)
     todo = [c for c in pending(chapters, root)
             if (first is None or c.global_number >= first) and (last is None or c.global_number <= last)]
     for batch in batcher.batches(todo, cfg.batch_hanzi):
@@ -86,7 +71,6 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
             continue
         res = _call_step(call, inv, usage_path, {"batch": [c.global_number for c in batch]}, cfg, limits, sleep, clock)
         ledger.step_line("translator", res)
-        step_call = lambda inv, extra: _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock)
         try:
             _accept(batch, res, root, tb, soft=lambda parsed: _soft_pass(cfg, batch, parsed, tb, root, style, step_call),
                     chronicle=(lambda parsed: _chronicle(cfg, batch, parsed, cd, root, step_call)) if cd else None)
@@ -95,7 +79,22 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
             ledger.record_flags(root / "flags.jsonl", batch, e.flags, e.session_id)
             raise
         done += len(batch)
+        _periodic(cfg, chapters, root, batch[-1].global_number, step_call, style)
     return done
+
+
+def _periodic(cfg: Config, chapters: list[Chapter], root: Path, done_upto: int, step_call, style: str) -> None:
+    """The арбитр (and its ретроправки) for every passed boundary that has no `arbiter/NNNN.md` yet."""
+    if not cfg.arbiter_enabled:
+        return
+    for boundary in arbiter.missing_boundaries(root, cfg.arbiter_period, done_upto):
+        try:
+            arbiter.run_boundary(cfg, chapters, root, boundary, step_call, style)
+        except HardStop as e:
+            ledger.stop_line(e.reason, e.session_id)
+            ledger.record_flags(root / "flags.jsonl", [], [{**f, "chapter": f["chapter"] or boundary} for f in e.flags],
+                                e.session_id)
+            raise
 
 
 def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock) -> engine.Result:
@@ -193,7 +192,7 @@ def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
     step, extra = cfg.steps["chronicler"], {"batch": [c.global_number for c in batch]}
     inv = engine.build_invocation("chronicler", step.role_file, step.model, step.effort,
                                   prompt.chronicler(cd, rows, batch, parsed), cwd=root)
-    new = None
+    new, err = None, ""
     for _ in range(2):
         res = step_call(inv, extra)
         ledger.step_line("chronicler", res)
@@ -202,10 +201,10 @@ def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
         try:
             new = cd.apply(*card.parse_answer(res.text))
             break
-        except card.CardError:
-            continue
+        except card.CardError as e:
+            err = str(e)
     if new is None:
-        raise HardStop("chronicler: empty or unparseable answer twice", res.session_id)
+        raise HardStop(f"chronicler: empty or unparseable answer twice ({err})", res.session_id)
     flags: list[dict] = []
     limit = cfg.plot_limit_tokens
     if card.estimate_tokens(new.plot) > limit:
@@ -317,7 +316,11 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.T
     soft_flags = soft(parsed) if soft else []
     new_card = None
     if chronicle:
-        new_card, card_flags = chronicle(parsed)
+        try:
+            new_card, card_flags = chronicle(parsed)
+        except HardStop as e:  # keep the soft флаги already collected for this пачка
+            e.flags = soft_flags + e.flags
+            raise
         soft_flags += card_flags
     by_id = {p.id: p for p in parsed}
     a, b = batch[0], batch[-1]

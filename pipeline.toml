@@ -3,6 +3,7 @@
 batch_hanzi = 3000
 limit_threshold = 80  # percent of the 5-hour or weekly window at which the run waits for the reset
 plot_limit_tokens = 1500  # карточка plot limit (estimated tokens)
+arbiter_period = 50  # the арбитр runs at the first пачка boundary reaching each multiple of this глава number
 style = "style.md"
 
 [steps.translator]
@@ -21,3 +22,21 @@ role_file = "roles/chronicler.md"
 model = "gpt-6.2-sol"
 effort = "low"
 role_file = "roles/plot_shrink.md"
+
+# Soft term check and правка (term_check = true by default).
+[steps.pravka]
+model = "gpt-6.2-sol"
+effort = "low"
+role_file = "roles/pravka.md"
+
+# Арбитр and ретроправка: on while [steps.arbiter] is present (needs [steps.retropravka] too).
+# arbiter_period (top of the file, default 50): the арбитр runs at the first пачка boundary reaching each multiple.
+[steps.arbiter]
+model = "gpt-6.2-sol"
+effort = "medium"
+role_file = "roles/arbiter.md"
+
+[steps.retropravka]
+model = "gpt-6.2-sol"
+effort = "low"
+role_file = "roles/retropravka.md"
