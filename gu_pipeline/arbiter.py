@@ -29,8 +29,9 @@ An applied `change`: the old entry becomes `устаревший`, a new current
 every translated глава whose оригинал contains the zh (or an alias) gets one ретроправка call. It sees the
 paragraphs with the term (plus neighbours as context) and returns only the corrected `[n]` paragraphs among
 those with the term (as for the правка); an answer that fails, touches other paragraphs, brings CJK or
-changes the footnote marks is ignored whole and flagged (`retropravka`). When `term_check` is on, the
-term check confirms the old variant is gone; leftovers become флаги (`term_obsolete`). Everything applied
+changes the footnote marks is ignored whole and flagged (`retropravka`). A corrected paragraph may only drop
+sentences that contain the old variant (any word form); otherwise that paragraph's change is rejected and
+flagged (`retropravka`). The term check then always confirms the old variant is gone; leftovers become флаги (`term_obsolete`). Everything applied
 (report, termbase, queue, глав) is one commit.
 """
 
@@ -120,13 +121,19 @@ def _zh(text: str, tb: termbase.Termbase) -> str | None:
     return next(iter(sorted((k for k in tb.keys() if k in text), key=len, reverse=True)), None)
 
 
+def _keys(tb: termbase.Termbase, zh: str) -> list[str]:
+    """zh plus the aliases of its entries (no single-character keys): what finds the term in the оригинал."""
+    return [k for k in dict.fromkeys([zh, *(a for e in tb.entries if e.zh == zh for a in e.aliases)]) if len(k) > 1]
+
+
 def _item(i: int, q: tuple[int, str, str], tb: termbase.Termbase, by_id: dict[int, Chapter], root: Path) -> dict:
     gid, kind, text = q
     zh, ch = _zh(text, tb), by_id.get(q[0])
     excerpts = []
     if zh and ch:
-        body = _translation_body(root, ch)
-        excerpts = [(n, p, body[n - 1] if body else "") for n, p in enumerate(ch.paragraphs, 1) if zh in p]
+        body, keys = _translation_body(root, ch), _keys(tb, zh)
+        excerpts = [(n, p, body[n - 1] if body else "") for n, p in enumerate(ch.paragraphs, 1)
+                    if any(k in p for k in keys)]
     return {"id": i, "chapter": gid, "kind": kind, "text": text, "excerpts": excerpts[:MAX_EXCERPTS],
             "current": [f"{e.zh} — {e.ru}" for e in tb.entries
                         if e.status == termbase.CURRENT and zh and (zh == e.zh or zh in e.aliases)]}
@@ -176,12 +183,26 @@ def _fixed_paragraphs(res: engine.Result, asked: set[int], body: list[str]) -> d
     return {n: mechanics._yo(t) for n, t in fixed.items()}
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?\u2026])\s+")
+
+
+def _sentences(paragraph: str) -> list[str]:
+    return [x for x in _SENTENCE_END.split(paragraph) if x.strip()]
+
+
+def _only_term_sentences(before: str, after: str, old_ru: str) -> bool:
+    """True when every sentence that disappeared from the paragraph contains the old variant (any word form)."""
+    kept = set(_sentences(after))
+    term = checks._lemma_seq(old_ru)
+    return all(checks._contains(checks._lemma_seq(s), term) for s in _sentences(before) if s not in kept)
+
+
 def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termbase, old: termbase.Entry,
            new: termbase.Entry, style: str, step_call, contents: dict[str, str], boundary: int,
            ) -> tuple[list[dict], list[str]]:
     """One ретроправка call per translated глава with the term in its оригинал. Updates `contents` (path -> text)."""
     step = cfg.steps["retropravka"]
-    keys = [k for k in (new.zh, *new.aliases) if len(k) > 1]
+    keys = _keys(tb, new.zh)
     flags: list[dict] = []
     lines: list[str] = []
     for ch in chapters:
@@ -203,18 +224,23 @@ def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termba
         if fixed is None:
             flags.append(flag("retropravka", ch.global_number, None, f"answer unusable, {old.ru} not replaced"))
         else:
+            for n in sorted(fixed):  # only sentences with the term may change
+                if not _only_term_sentences(body[n - 1], fixed[n], old.ru):
+                    flags.append(flag("retropravka", ch.global_number, n,
+                                      f"change rejected: touches sentences without {old.ru}: {fixed[n]}"))
+                    del fixed[n]
             body = [fixed.get(n, t) for n, t in enumerate(body, 1)]
             fixed_text = "\n\n".join([heading, *body, *notes]) + "\n"
             if fixed_text != text:
                 contents[rel] = fixed_text
         lines.append(f"  - глава №{ch.global_number}: абзацы {', '.join(map(str, bad))}"
                      + ("" if fixed is not None else " (ответ не принят)"))
-        if cfg.term_check:  # the term check confirms the old variant is gone
-            parsed = mirror.ParsedChapter(ch.global_number, "", list(enumerate(body, 1)))
-            for f in checks.soft(parsed, ch, tb, terms=True):
-                m = re.match(r"\[(\d+)\]\s*(.*)", f.detail, re.S)
-                if f.check == "term_obsolete" and m and f"{old.ru} ->" in m.group(2):
-                    flags.append(flag("term_obsolete", ch.global_number, int(m.group(1)), m.group(2)))
+        # the term check confirms the old variant is gone (always, whatever `term_check` says)
+        parsed = mirror.ParsedChapter(ch.global_number, "", list(enumerate(body, 1)))
+        for f in checks.soft(parsed, ch, tb, terms=True):
+            m = re.match(r"\[(\d+)\]\s*(.*)", f.detail, re.S)
+            if f.check == "term_obsolete" and m and f"{old.ru} ->" in m.group(2):
+                flags.append(flag("term_obsolete", ch.global_number, int(m.group(1)), m.group(2)))
     return flags, lines
 
 

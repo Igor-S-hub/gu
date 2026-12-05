@@ -208,11 +208,43 @@ def test_retropravka_answer_touching_other_paragraphs_is_ignored_and_flagged(rep
     assert {r["check"] for r in read_flags(repo)} == {"retropravka", "term_obsolete"}
 
 
-def test_term_check_off_skips_the_confirmation(repo):
+def test_leftover_is_flagged_even_with_term_check_off(repo):
     queued(repo)
     call, _ = calls(*two_batches(), CHANGE, f"[1] {NEW} летит.", f"[1] {OLD} опять.")
     runner.run(make_cfg(repo, period=3, term_check=False), chs(), repo, call=call)
-    assert not (repo / "flags.jsonl").exists()
+    assert [r["check"] for r in read_flags(repo)] == ["term_obsolete"]
+
+
+def test_change_to_a_sentence_without_the_term_is_rejected_and_flagged(repo):
+    queued(repo)
+    first = {**T1, (1, 1): f"{OLD} летит. Он идёт домой."}
+    call, _ = calls(answer(chs()[:2], first), answer(chs()[2:], first), CHANGE,
+                    f"[1] {NEW} летит. Он бежит домой.", f"[1] {NEW} здесь.")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert "Он идет домой." in tr(repo, 1) and "бежит" not in tr(repo, 1) and NEW not in tr(repo, 1)
+    assert [(r["check"], r["chapter"]) for r in read_flags(repo)] == [("retropravka", 1), ("term_obsolete", 1)]
+
+
+def test_sentence_with_the_term_changes_and_the_others_stay(repo):
+    queued(repo)
+    first = {**T1, (1, 1): f"{OLD} летит. Он идёт домой."}
+    call, _ = calls(answer(chs()[:2], first), answer(chs()[2:], first), CHANGE,
+                    f"[1] {NEW} летит. Он идёт домой.", f"[1] {NEW} здесь.")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert f"{NEW} летит. Он идет домой." in tr(repo, 1) and not (repo / "flags.jsonl").exists()
+
+
+def test_excerpts_and_retropravka_use_zh_plus_aliases(repo):
+    (repo / "termbase.txt").write_text(f"春秋蝉 | {OLD} | гу | | 1 | 蝉王\n")
+    queued(repo)
+    cs = chs()
+    cs[1] = Chapter(1, 2, 2, "t2", ["蝉王来。"], 100)
+    queued(repo, "0002 | objection | 春秋蝉 — x — y\n")
+    call, seen = calls(answer(cs[:2], {(1, 1): f"{OLD} летит.", (2, 1): f"{OLD} пришёл."}), answer(cs[2:], T1),
+                       KEEP, )
+    runner.run(make_cfg(repo, period=3), cs, repo, call=call)
+    assert "蝉王来。" in seen[2].stdin
+    assert "春秋蝉" in seen[2].stdin
 
 
 def test_unknown_term_is_rejected_with_a_note_and_changes_nothing(repo):
