@@ -46,3 +46,8 @@ def record_flags(path: Path, batch: list[Chapter], flags: list[dict], session_id
 def wait_line(total_seconds: float) -> None:
     minutes = int(total_seconds // 60)
     print(f"{minutes // 60:02d}:{minutes % 60:02d} total_wait_time", flush=True)
+
+
+def limit_wait_line(name: str, used: float, resets_at: float, until: float) -> None:
+    fmt = lambda t: datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+    print(f"ЛИМИТ: окно {name} {used:g}%, сброс {fmt(resets_at)}, ждём до {fmt(until)}", flush=True)

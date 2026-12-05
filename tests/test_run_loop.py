@@ -14,6 +14,15 @@ def chapters():
            [Chapter(2, 1, 4, "标题", ["丙。"], 100)]
 
 
+def win(used, resets=1000.0, mins=300):
+    return engine.Window(used, mins, resets)
+
+
+@pytest.fixture(autouse=True)
+def no_real_codex(monkeypatch):
+    monkeypatch.setattr(engine, "read_limits", lambda: engine.Limits(win(1), win(1, mins=10080)))
+
+
 @pytest.fixture
 def repo(tmp_path):
     (tmp_path / "role.md").write_text("role")
@@ -221,17 +230,6 @@ def test_network_errors_retry_without_cap_with_backoff_and_progress_every_5_minu
     assert len(lines) == int(sum(sleeps) // 300)
 
 
-def test_usage_limit_and_other_failures_are_not_retried_here(repo):
-    root, cfg = repo
-    sleeps = []
-
-    def call(inv, usage_path, extra=None):
-        return engine.Result(None, "s", engine.Tokens(), 1, 0.1, engine.Failure("usage_limit", "limit"))
-    with pytest.raises(runner.HardStop):
-        runner.run(cfg, chapters(), root, call=call, limit_chapters=1, sleep=sleeps.append)
-    assert sleeps == []
-
-
 def test_killed_mid_batch_leaves_committed_untouched_and_restart_redoes_batch(repo):
     root, cfg = repo
     chs = chapters()
@@ -247,3 +245,66 @@ def test_killed_mid_batch_leaves_committed_untouched_and_restart_redoes_batch(re
     runner.run(cfg, chs, root, call=fake([good_answer(chs[2:3])], seen), limit_chapters=1)
     assert '<chapter id="0003">' in seen[0].stdin and (root / "translation/ru/volume 1/3.md").exists()
     assert not list(root.glob(".pipeline-tmp-*")) and not (root / "state.json").exists()
+
+
+def test_gate_waits_until_reset_plus_two_minutes_then_rechecks_both_windows(repo, capsys):
+    root, cfg = repo
+    chs = chapters()
+    reads = [engine.Limits(win(85, 5000), win(10, 9000, 10080)), engine.Limits(win(5, 9000), win(10, 9000, 10080))]
+    sleeps = []
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
+               sleep=sleeps.append, clock=lambda: 4000.0, limits=lambda: reads.pop(0))
+    assert sleeps == [5000 + 120 - 4000] and reads == []
+    out = capsys.readouterr().out
+    assert "ЛИМИТ" in out and "5h" in out and "85" in out
+
+
+def test_gate_weekly_window_counts_and_below_threshold_does_not_wait(repo):
+    root, cfg = repo
+    chs = chapters()
+    sleeps = []
+    reads = [engine.Limits(win(79.9), win(80, 7000, 10080)), engine.Limits(win(1), win(1, mins=10080))]
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
+               sleep=sleeps.append, clock=lambda: 0.0, limits=lambda: reads.pop(0))
+    assert sleeps == [7120.0]
+    sleeps.clear()
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[2:3])], []), limit_chapters=1,
+               sleep=sleeps.append, limits=lambda: engine.Limits(win(79.9), win(0, mins=10080)))
+    assert sleeps == []
+
+
+def test_usage_limit_error_mid_batch_discards_waits_and_redoes_batch(repo):
+    root, cfg = repo
+    chs = chapters()
+    limit_err = engine.Result("ignored", "s", engine.Tokens(), 1, 0.1, engine.Failure("usage_limit", "usage limit"))
+    answers, seen, sleeps = [limit_err, engine.Result(good_answer(chs[:2]), "s2", engine.Tokens(), 0, 1)], [], []
+
+    def call(inv, usage_path, extra=None):
+        seen.append(inv)
+        return answers.pop(0)
+
+    reads = [engine.Limits(win(10), win(10, mins=10080)), engine.Limits(win(100, 3000), win(10, mins=10080)),
+             engine.Limits(win(1), win(1, mins=10080))]
+    runner.run(cfg, chs, root, call=call, limit_chapters=1, sleep=sleeps.append, clock=lambda: 1000.0,
+               limits=lambda: reads.pop(0))
+    assert len(seen) == 2 and seen[0].stdin == seen[1].stdin
+    assert sleeps == [3000 + 120 - 1000]
+    assert len(commits(root)) == 2 and (root / "translation/ru/volume 1/1.md").exists()
+
+
+def test_usage_jsonl_records_used_percent_of_both_windows(repo):
+    import json
+    root, cfg = repo
+    chs = chapters()
+    seen_extra = []
+
+    def call(inv, usage_path, extra=None):
+        seen_extra.append(extra)
+        return engine.Result(good_answer(chs[:2]), "s", engine.Tokens(), 0, 1)
+    runner.run(cfg, chs, root, call=call, limit_chapters=1,
+               limits=lambda: engine.Limits(win(12.5), win(34, mins=10080)))
+    assert seen_extra[0]["usedPercent"] == {"5h": 12.5, "week": 34}
+    p = root / "u.jsonl"
+    inv = engine.build_invocation("translator", root / "role.md", "m", "medium", "x")
+    engine.append_usage(p, inv, engine.Result("t", "s", engine.Tokens(), 0, 1), seen_extra[0])
+    assert json.loads(p.read_text())["usedPercent"] == {"5h": 12.5, "week": 34}

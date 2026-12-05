@@ -1,6 +1,6 @@
 """Run loop (ticket 02 scope): переводчик -> hard checks -> mechanics -> write files -> commit.
 
-Later tickets add the limit gate, soft checks, правка, летописец, merge and periodic steps.
+The limit gate waits before each пачка; a usage-limit error redoes the пачка after the reset. Later tickets add soft checks, правка, летописец, merge and periodic steps.
 Git and the translation files are the only state: the next глава is the first without a file.
 Nothing is written until the whole пачка passed the hard checks, so a stop leaves nothing behind.
 """
@@ -50,12 +50,13 @@ def pending(chapters: list[Chapter], root: Path) -> list[Chapter]:
 def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         limit_chapters: int | None = None, dry_run: bool = False,
         usage_path: Path | str | None = None, first: int | None = None, last: int | None = None,
-        sleep=time.sleep) -> int:
+        sleep=time.sleep, clock=time.time, limits=None) -> int:
     """Translate пачка by пачка. Returns the number of глав translated. Raises HardStop.
 
     `first`/`last` restrict the work to global numbers in that range; `limit_chapters` stops
     after the пачка that reaches N глав. Every finished пачка is already committed.
     """
+    limits = limits or engine.read_limits
     root = Path(root)
     usage_path = Path(usage_path) if usage_path else root / "usage.jsonl"
     step = cfg.steps["translator"]
@@ -78,8 +79,15 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
             engine.run(inv, usage_path, dry_run=True)
             done += len(batch)
             continue
-        extra = {"batch": [c.global_number for c in batch]}
-        res = _call_with_retry(call, inv, usage_path, extra, sleep)
+        while True:
+            lim = _gate(cfg.limit_threshold, limits, sleep, clock)
+            extra = {"batch": [c.global_number for c in batch], **_used_percent(lim)}
+            res = _call_with_retry(call, inv, usage_path, extra, sleep)
+            if not (res.failure and res.failure.kind == "usage_limit"):
+                break
+            # discard the answer; nothing was written yet. Redo the пачка after the reset.
+            print(f"    usage limit hit mid-пачка, discarded: {res.failure.message[:200]}", flush=True)
+            _wait_after_limit_error(cfg.limit_threshold, limits, sleep, clock)
         ledger.step_line("translator", res)
         try:
             _accept(batch, res, root)
@@ -89,6 +97,43 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
             raise
         done += len(batch)
     return done
+
+
+RESET_MARGIN = 120.0  # seconds to wait after resetsAt
+
+
+def _used_percent(lim: engine.Limits) -> dict:
+    return {"usedPercent": {"5h": lim.primary.used_percent, "week": lim.secondary.used_percent}}
+
+
+def _wait_until(name: str, win: engine.Window, sleep, clock) -> None:
+    until = win.resets_at + RESET_MARGIN
+    ledger.limit_wait_line(name, win.used_percent, win.resets_at, until)
+    sleep(max(0.0, until - clock()))
+
+
+def _read(limits) -> engine.Limits:
+    try:
+        return limits()
+    except engine.LimitReadError as e:
+        raise HardStop(f"limit read: {e}") from e
+
+
+def _gate(threshold: float, limits, sleep, clock) -> engine.Limits:
+    """Before a пачка: while either window is at/above the threshold, wait for its reset + 2 min."""
+    while True:
+        lim = _read(limits)
+        over = [(n, w) for n, w in lim.windows() if w.used_percent >= threshold]
+        if not over:
+            return lim
+        _wait_until(*max(over, key=lambda nw: nw[1].resets_at), sleep, clock)
+
+
+def _wait_after_limit_error(threshold: float, limits, sleep, clock) -> None:
+    """After a usage-limit error wait for the exhausted window (fallback: the 5-hour one)."""
+    lim = _read(limits)
+    over = [(n, w) for n, w in lim.windows() if w.used_percent >= threshold] or [("5h", lim.primary)]
+    _wait_until(*max(over, key=lambda nw: nw[1].resets_at), sleep, clock)
 
 
 BACKOFF_FIRST, BACKOFF_MAX, PROGRESS_EVERY = 5.0, 60.0, 300.0

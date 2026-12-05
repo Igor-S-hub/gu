@@ -10,11 +10,19 @@ See spec: user stories 36–38, 42.
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The limit read is part of the Движок module (the only Codex-facing module).
-- [ ] The threshold is set in the config.
-- [ ] While waiting, stdout shows the window and the reset time.
-- [ ] A "usage limit" error mid-пачка leaves nothing committed, and the пачка is retried after the reset.
-- [ ] `usage.jsonl` records carry `usedPercent` of both windows.
-- [ ] Verified once against the real `app-server` (read only).
+- [x] The limit read is part of the Движок module (the only Codex-facing module).
+- [x] The threshold is set in the config.
+- [x] While waiting, stdout shows the window and the reset time.
+- [x] A "usage limit" error mid-пачка leaves nothing committed, and the пачка is retried after the reset.
+- [x] `usage.jsonl` records carry `usedPercent` of both windows.
+- [x] Verified once against the real `app-server` (read only).
+
+## Answer
+
+- `engine.read_limits()` spawns `codex app-server` and sends only `initialize`, `initialized`, `account/rateLimits/read` (protocol verified once, read-only, against the real server; reset credits in the response are ignored). `parse_rate_limits` is fixture-tested.
+- `limit_threshold` (default 80) is in `pipeline.toml` / `Config`.
+- `runner._gate` runs before each пачка: if either window is at/above the threshold it prints `ЛИМИТ: окно ..., сброс ..., ждём до ...`, sleeps until `resetsAt` + 2 min and re-reads both windows. `sleep`, `clock`, `limits` are injectable.
+- A `usage_limit` failure no longer stops the run: the answer is discarded (nothing written), the run waits for the exhausted window reset + 2 min and redoes the пачка.
+- `usage.jsonl` records carry `usedPercent` with `5h` and `week`.

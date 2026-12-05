@@ -98,3 +98,19 @@ def test_dry_run_prints_and_does_not_run(monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "codex exec" in out and "--json" in out and "read-only" in out
     assert not usage.exists()
+
+
+def test_parse_rate_limits_real_response_shape():
+    resp = {"id": 2, "result": {"ordinaryUsageAllowed": True, "rateLimits": {
+        "limitId": "codex",
+        "primary": {"usedPercent": 2, "windowDurationMins": 300, "resetsAt": 1796528152},
+        "secondary": {"usedPercent": 0, "windowDurationMins": 10080, "resetsAt": 1796988206},
+        "planType": "plus"}, "rateLimitResetCredits": {"availableCount": 1}}}
+    lim = engine.parse_rate_limits(resp)
+    assert (lim.primary.used_percent, lim.primary.window_mins, lim.primary.resets_at) == (2, 300, 1796528152)
+    assert (lim.secondary.used_percent, lim.secondary.window_mins) == (0, 10080)
+
+
+def test_parse_rate_limits_rejects_unexpected_shape():
+    with pytest.raises(engine.LimitReadError):
+        engine.parse_rate_limits({"id": 2, "result": {"rateLimits": {"primary": None}}})

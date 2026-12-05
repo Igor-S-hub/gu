@@ -1,4 +1,4 @@
-"""Engine: the only module that talks to `codex exec` (codex-cli 0.174.0).
+"""Engine: the only module that talks to Codex: `codex exec` and `codex app-server` (codex-cli 0.174.0).
 
 Builds a stripped-down invocation (read-only sandbox, features off, no environment
 context, no project docs, no memories, no web search; role via `model_instructions_file`),
@@ -14,6 +14,18 @@ Observed `--json` event stream (one JSON object per stdout line):
     {"type":"turn.completed","usage":{"input_tokens":N,"cached_input_tokens":N,
         "cache_write_input_tokens":N,"output_tokens":N,"reasoning_output_tokens":N}}
     {"type":"error","message":..} + {"type":"turn.failed","error":{"message":..}}  -> failure
+
+Limit read (`codex app-server`, JSON-RPC lines on stdio, verified read-only against the real server):
+
+    -> {"id":1,"method":"initialize","params":{"clientInfo":{"name":..,"title":..,"version":..}}}
+    -> {"method":"initialized"}
+    -> {"id":2,"method":"account/rateLimits/read"}
+    <- {"id":2,"result":{"rateLimits":{"primary":{"usedPercent":2,"windowDurationMins":300,
+        "resetsAt":1796528152},"secondary":{"usedPercent":0,"windowDurationMins":10080,
+        "resetsAt":1796988206},"credits":{..},"planType":"plus",..},"rateLimitResetCredits":{..},..}}
+
+`resetsAt` is epoch seconds. Only `account/rateLimits/read` is ever sent: the reset-credit
+data in the response is ignored and no method that could spend a credit is ever called.
 
 Findings (CLI 0.174.0, ChatGPT account):
 - `--strict-config` is adopted: unknown config keys fail the call, auth and the project
@@ -32,6 +44,7 @@ import json
 import re
 import shlex
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -159,6 +172,71 @@ def classify_failure(message: str) -> Failure:
     if _NETWORK.search(message):
         return Failure("network", message)
     return Failure("other", message)
+
+
+@dataclass(frozen=True)
+class Window:
+    used_percent: float
+    window_mins: int
+    resets_at: float  # epoch seconds
+
+
+@dataclass(frozen=True)
+class Limits:
+    primary: Window    # 5 hours
+    secondary: Window  # week
+
+    def windows(self) -> list[tuple[str, Window]]:
+        return [("5h", self.primary), ("week", self.secondary)]
+
+
+class LimitReadError(Exception):
+    pass
+
+
+def parse_rate_limits(response: dict) -> Limits:
+    """Parse the `account/rateLimits/read` response (the JSON-RPC message with `result`)."""
+    try:
+        rl = response["result"]["rateLimits"]
+        wins = [Window(rl[k]["usedPercent"], rl[k]["windowDurationMins"], rl[k]["resetsAt"])
+                for k in ("primary", "secondary")]
+    except (KeyError, TypeError) as e:
+        raise LimitReadError(f"unexpected rate limits response: {str(response)[:300]}") from e
+    return Limits(*wins)
+
+
+def read_limits(timeout: float = 60) -> Limits:
+    """Read both usage windows through `codex app-server`. Read only; never touches credits."""
+    msgs = [{"id": 1, "method": "initialize",
+             "params": {"clientInfo": {"name": "gu_pipeline", "title": "gu_pipeline", "version": "0"}}},
+            {"method": "initialized"},
+            {"id": 2, "method": "account/rateLimits/read"}]
+    try:
+        proc = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True)
+    except OSError as e:
+        raise LimitReadError(str(e)) from e
+    timer = threading.Timer(timeout, proc.kill)
+    timer.start()
+    try:
+        proc.stdin.write("".join(json.dumps(m) + "\n" for m in msgs))
+        proc.stdin.flush()  # keep stdin open until the answer arrives
+        for line in proc.stdout:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("id") == 2:
+                if "error" in msg:
+                    raise LimitReadError(str(msg["error"])[:300])
+                return parse_rate_limits(msg)
+        raise LimitReadError("app-server closed without answering (or timed out)")
+    except OSError as e:
+        raise LimitReadError(str(e)) from e
+    finally:
+        timer.cancel()
+        proc.kill()
+        proc.wait()
 
 
 def append_usage(path: Path, inv: Invocation, res: Result, extra: dict | None = None) -> None:

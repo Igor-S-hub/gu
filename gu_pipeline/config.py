@@ -1,6 +1,7 @@
 """Pipeline config: loaded from a TOML file in the repo (`pipeline.toml`).
 
     batch_hanzi = 3000
+    limit_threshold = 80               # percent of either usage window, default 80
     style = "style.md"                 # paths are relative to the config file
     [steps.translator]
     model = "..."; effort = "medium"; role_file = "roles/translator.md"
@@ -42,6 +43,7 @@ class Config:
     batch_hanzi: int
     style: Path
     steps: dict[str, Step]
+    limit_threshold: float = 80.0  # percent; a window at or above it pauses the run
 
 
 def load(path: Path | str = "pipeline.toml") -> Config:
@@ -64,4 +66,4 @@ def load(path: Path | str = "pipeline.toml") -> Config:
         raise ConfigError(f"config {path}: missing key {e}") from e
     if not style.is_file():
         raise ConfigError(f"style.md not found: {style}")
-    return Config(batch_hanzi, style, steps)
+    return Config(batch_hanzi, style, steps, float(raw.get("limit_threshold", 80)))
