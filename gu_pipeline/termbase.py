@@ -82,6 +82,13 @@ class Termbase:
                     out.append(parse_line(ln))
                 except TermbaseError as e:
                     raise TermbaseError(f"{path}:{n}: {e}") from e
+        seen: dict[str, str] = {}
+        for e in out:
+            for k in (e.zh, *e.aliases):
+                if len(k) < 2:
+                    raise TermbaseError(f"{path}: single-character key {k!r} (entry {e.zh})")
+                if seen.setdefault(k, e.zh) != e.zh:
+                    raise TermbaseError(f"{path}: key {k!r} is shared by {seen[k]} and {e.zh}")
         return cls(out)
 
     def core(self) -> list[Entry]:
@@ -98,11 +105,13 @@ class Termbase:
                 for k in (e.zh, *e.aliases):
                     if len(k) > 1:
                         index.setdefault(k, e)
-        keys = sorted(index, key=len, reverse=True)
+        by_first: dict[str, list[str]] = {}
+        for k in sorted(index, key=len, reverse=True):
+            by_first.setdefault(k[0], []).append(k)
         found: list[Entry] = []
         i = 0
         while i < len(text):
-            k = next((k for k in keys if text.startswith(k, i)), None)
+            k = next((k for k in by_first.get(text[i], ()) if text.startswith(k, i)), None)
             if k is None:
                 i += 1
                 continue
@@ -134,7 +143,7 @@ def filter_new_terms(lines: list[str], original: str, first: int) -> list[Entry]
 def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tuple[str, str]]]:
     """Add candidates not yet known (the first variant is fixed). Returns (added, collisions).
 
-    A collision is a new zh whose ru is already taken by another entry; it is still added and also queued.
+    A collision is a new zh whose ru is already taken by another entry; it is only queued for the арбитр and not added.
     """
     added, collisions = [], []
     for c in candidates:
@@ -143,6 +152,7 @@ def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tupl
         taken = next((e for e in tb.entries if e.ru == c.ru), None)
         if taken:
             collisions.append((c.zh, f"{c.zh} — {c.ru} (ru already used for {taken.zh})"))
+            continue
         tb.entries.append(c)
         added.append(c)
     return added, collisions
@@ -170,6 +180,8 @@ def read_queue(path: Path | str) -> list[tuple[int, str, str]]:
     rows = []
     for ln in path.read_text(encoding="utf-8").splitlines():
         if ln.strip():
-            c, k, t = (x.strip() for x in ln.split("|", 2))
-            rows.append((int(c), k, t))
+            f = [x.strip() for x in ln.split("|", 2)]
+            if len(f) < 3 or not f[0].isdigit():
+                raise TermbaseError(f"{path}: bad queue line {ln[:80]!r}")
+            rows.append((int(f[0]), f[1], f[2]))
     return rows

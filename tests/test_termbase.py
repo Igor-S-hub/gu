@@ -69,8 +69,9 @@ def test_merge_first_variant_fixed_and_collision():
     cands = [Entry("方源", "Фан Юань-2", "персонаж"), Entry("房远", "Фан Юань", "персонаж"),
              Entry("春秋蝉", "Цикада", "гу")]
     added, coll = termbase.merge(t, cands)
-    assert [e.zh for e in added] == ["房远", "春秋蝉"]
+    assert [e.zh for e in added] == ["春秋蝉"]  # the collision is queued only, not added
     assert len(coll) == 1 and "房远" in coll[0][1]
+    assert "房远" not in t.keys()
     assert t.entries[0].ru == "Фан Юань"
 
 
@@ -126,3 +127,23 @@ def test_hand_edit_picked_up_next_batch_and_in_prompt(repo):
         return res
     runner.run(cfg, chs, root, call=edit_after_first)
     assert "春秋蝉 — РУЧНОЙ" not in seen[0].stdin and "春秋蝉 — РУЧНОЙ" in seen[1].stdin
+
+
+def test_load_rejects_shared_keys_and_single_char_keys(tmp_path):
+    p = tmp_path / "t.txt"
+    p.write_text("方源 | а | персонаж | | | 源哥\n房远 | б | персонаж | | | 源哥\n", encoding="utf-8")
+    with pytest.raises(termbase.TermbaseError, match="shared"):
+        Termbase.load(p)
+    p.write_text("蝉 | цикада | гу\n", encoding="utf-8")
+    with pytest.raises(termbase.TermbaseError, match="single-character"):
+        Termbase.load(p)
+    p.write_text("方源 | а | персонаж | | | 源\n", encoding="utf-8")
+    with pytest.raises(termbase.TermbaseError, match="single-character"):
+        Termbase.load(p)
+
+
+def test_read_queue_rejects_short_lines(tmp_path):
+    p = tmp_path / "q.txt"
+    p.write_text("0001 | objection\n", encoding="utf-8")
+    with pytest.raises(termbase.TermbaseError, match="bad queue line"):
+        termbase.read_queue(p)
