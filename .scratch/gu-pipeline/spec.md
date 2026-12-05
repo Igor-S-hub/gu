@@ -106,8 +106,9 @@ The human starts one command and can stop or kill it at any time. The next start
   - The builder is split from the runner so that tests can render the same invocation via `codex debug prompt-input`.
 - **Invocation contract** (from ticket 07):
   - Fixed flags: model via `-m`, effort via `-c model_reasoning_effort=…`, `-c model_instructions_file=<role>`, `-s read-only`.
-  - Disabled features: `--disable` for shell, unified_exec, apply_patch, browser, computer_use, goals, plugins, skill_search, sleep, tool_suggest, hooks.
-  - Instruction switches: `include_*_instructions=false`, `include_environment_context=false`, `project_doc_max_bytes=0`.
+  - Disabled features: `--disable` for `shell_tool`, `unified_exec`, `apply_patch_freeform`, `browser_use`, `browser_use_external`, `computer_use`, `goals`, `plugins`, `skill_search`, `sleep_tool`, `tool_suggest`, `hooks`, `code_mode_host`, `multi_agent`, `multi_agent_v2`, `apps` (real names in 0.174.0; `codex features list`). Known gap: `exec`, `wait`, `request_user_input*` and `collaboration.*` tools stay exposed.
+  - Config validation: `codex exec --strict-config` is always passed (typos in override keys fail the call). `--ignore-user-config` is not used: it drops the global config and breaks the stripped-down setup.
+  - Instruction switches: `include_apps_instructions`, `include_collaboration_mode_instructions`, `include_permissions_instructions` = false, `include_environment_context=false`, `project_doc_max_bytes=0`.
   - Other switches: `memories.use_memories=false`, `web_search="disabled"`.
   - Not used: `--ephemeral`, and `codex exec resume`, which is only a possible later pilot experiment.
   - Shared disables stay in the project `.codex/config.toml`; everything pipeline-specific is passed explicitly per call.

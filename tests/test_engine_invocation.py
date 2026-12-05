@@ -94,20 +94,26 @@ def test_rendered_input_is_stripped(step, role_file):
     assert "Write code and doocumentation in English" not in text  # CLAUDE.md content
     assert "# AGENTS.md" not in text and "<INSTRUCTIONS>" not in text
     assert "<environment_context>" not in text
-    assert "memory" not in text.lower()
+    assert "<memor" not in text.lower()
     users = [c["text"] for i in items if i.get("role") == "user" for c in i["content"]]
-    assert MESSAGE in users
+    assert users == [MESSAGE]  # nothing injected next to the message (no AGENTS.md, memories)
+
+
+PLAIN = ["codex", "debug", "prompt-input"]
+REMOVED_BY_DISABLES = {"sleep"}  # exposed by default, removed by the --disable list
 
 
 @needs_codex
-def test_positive_control_exec_tool_without_disables(role_file):
-    argv = ["codex", "debug", "prompt-input", "-c", f"model_instructions_file={role_file('x')}", MESSAGE]
-    assert "exec" in tool_names(render(argv))
+def test_disables_remove_tools(role_file):
+    plain = tool_names(render([*PLAIN, "-c", f"model_instructions_file={role_file('x')}", MESSAGE]))
+    stripped = tool_names(render(engine.prompt_input_argv(build("переводчик", role_file))))
+    assert REMOVED_BY_DISABLES <= set(plain)  # positive control: the tool is there without disables
+    assert not REMOVED_BY_DISABLES & set(stripped)
+    assert not [n for n in stripped if n in ("shell", "exec_command", "apply_patch", "browser_use")]
 
 
 @needs_codex
-@pytest.mark.xfail(reason="codex 0.174.0 still exposes exec/wait/request_user_input/collaboration tools "
-                          "with every known --disable; see engine docstring", strict=False)
+@pytest.mark.xfail(strict=True, reason="known gap, codex 0.174.0: exec/wait/request_user_input*/collaboration.* "
+                                       "tools stay exposed with every known --disable (see engine docstring)")
 def test_rendered_input_exposes_no_tools(role_file):
-    items = render(engine.prompt_input_argv(build("переводчик", role_file)))
-    assert tool_names(items) == []
+    assert tool_names(render(engine.prompt_input_argv(build("переводчик", role_file)))) == []

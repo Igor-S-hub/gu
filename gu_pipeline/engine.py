@@ -131,7 +131,7 @@ def parse_events(stdout: str) -> tuple[str | None, str | None, Tokens, str | Non
         kind = ev.get("type")
         if kind == "thread.started":
             session_id = ev.get("thread_id")
-        elif kind == "item.completed" and ev["item"].get("type") == "agent_message":
+        elif kind == "item.completed" and ev.get("item", {}).get("type") == "agent_message":
             text = ev["item"].get("text")  # the last agent message is the answer
         elif kind == "turn.completed":
             u = ev.get("usage", {})
@@ -146,8 +146,10 @@ def parse_events(stdout: str) -> tuple[str | None, str | None, Tokens, str | Non
 
 _LIMIT = re.compile(r"usage limit|rate limit|limit reached|quota", re.I)
 _RESET = re.compile(r"try again (?:at|in) ([^.\n]+)", re.I)
-_NETWORK = re.compile(r"\b5\d\d\b|stream (?:disconnected|error|closed)|connection|network|timed? ?out|"
-                      r"error sending request|temporarily unavailable|overloaded|dns", re.I)
+_NETWORK = re.compile(r"\b(?:http|status|error)[ :]*5\d\d\b|\b5\d\d (?:internal|bad gateway|service|gateway)|"
+                      r"stream (?:disconnected|error|closed)|connection (?:reset|refused|closed|error)|"
+                      r"network error|timed out|timeout|error sending request|"
+                      r"temporarily unavailable|overloaded|dns", re.I)
 
 
 def classify_failure(message: str) -> Failure:
@@ -174,19 +176,30 @@ def append_usage(path: Path, inv: Invocation, res: Result, extra: dict | None = 
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+DEFAULT_TIMEOUT = 3600  # seconds; a hung call counts as a network failure
+
+
 def run(inv: Invocation, usage_path: Path | str = "usage.jsonl", dry_run: bool = False,
-        extra: dict | None = None) -> Result | None:
+        extra: dict | None = None, timeout: float | None = DEFAULT_TIMEOUT) -> Result | None:
     """Run one call. Failures are returned in `Result.failure`, never retried or raised."""
     if dry_run:
         print(shlex.join(inv.argv) + "  <<< " + repr(inv.stdin[:80]))
         return None
     start = time.monotonic()
-    proc = subprocess.run(inv.argv, input=inv.stdin, capture_output=True, text=True)
-    text, session_id, tokens, error = parse_events(proc.stdout)
+    try:
+        proc = subprocess.run(inv.argv, input=inv.stdin, capture_output=True, text=True, timeout=timeout)
+        code, out, err = proc.returncode, proc.stdout, proc.stderr
+    except subprocess.TimeoutExpired as e:
+        code, out, err = -1, _text(e.stdout), f"timed out after {timeout}s"
+    text, session_id, tokens, error = parse_events(out)
     failure = None
-    if proc.returncode != 0 or error or text is None:
-        failure = classify_failure(error or proc.stderr or "no answer")
-    res = Result(None if failure else text, session_id, tokens, proc.returncode,
-                 time.monotonic() - start, failure, proc.stderr)
+    if code != 0 or error or text is None:
+        failure = classify_failure(error or err or "no answer")
+    res = Result(None if failure else text, session_id, tokens, code,
+                 time.monotonic() - start, failure, err)
     append_usage(Path(usage_path), inv, res, extra)
     return res
+
+
+def _text(x) -> str:
+    return x.decode("utf-8", "replace") if isinstance(x, bytes) else (x or "")
