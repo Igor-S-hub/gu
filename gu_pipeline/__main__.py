@@ -17,6 +17,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--original", default="original")
     r.add_argument("--root", default=".", help="repo root: translation/ and commits go here")
     r.add_argument("--limit-chapters", type=int, help="stop after at least N глав")
+    r.add_argument("--from", dest="first", type=int, help="first global глава number to translate")
+    r.add_argument("--to", dest="last", type=int, help="last global глава number to translate")
     r.add_argument("--dry-run", action="store_true", help="print invocations, do not call codex")
     args = ap.parse_args(argv)
     try:
@@ -27,6 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     chapters = corpus.load(args.original)
     try:
         runner.run(cfg, chapters, Path(args.root), limit_chapters=args.limit_chapters,
+                   first=args.first, last=args.last,
                    dry_run=args.dry_run)
     except runner.HardStop:
         return 1

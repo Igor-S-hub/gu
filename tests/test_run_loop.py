@@ -118,3 +118,35 @@ def test_refuses_to_start_with_uncommitted_translation(repo):
     with pytest.raises(runner.HardStop, match="uncommitted"):
         runner.run(cfg, chapters(), root, call=fake([], seen), limit_chapters=1)
     assert seen == []
+
+
+def test_tail_of_previous_chapter_comes_from_committed_file_across_batches(repo):
+    root, cfg = repo
+    chs = chapters()
+    seen = []
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2]), good_answer(chs[2:3])], seen), limit_chapters=3)
+    assert "<previous_chapter>" not in seen[0].stdin  # first глава of the novel: no tail
+    second = seen[1].stdin
+    assert "<previous_chapter>" in second and "乙。" in second and "Абзац 2." in second
+    assert second.index("<previous_chapter>") < second.index('<chapter id="0003">')
+    assert second.index("STYLE-TEXT") < second.index("<previous_chapter>")
+
+
+def test_tail_keeps_only_last_two_paragraphs_and_no_footnotes(tmp_path):
+    prev = Chapter(1, 1, 1, "t", ["a。", "b。", "c。"], 1)
+    tr = "## Глава 1. Т\n\nОдин.\n\nДва[^1].\n\nТри.\n\n[^1]: Сноска.\n"
+    msg = prompt.translator("S", chapters()[1:2], previous=(prev, tr))
+    assert "b。\nc。" in msg and "a。" not in msg
+    assert "Два[^1]." in msg and "Три." in msg and "Один." not in msg and "Сноска" not in msg
+
+
+def test_run_stops_after_requested_range_with_everything_committed(repo):
+    root, cfg = repo
+    chs = chapters()
+    seen = []
+    n = runner.run(cfg, chs, root, call=fake([good_answer(chs[1:3])], seen), first=2, last=3)
+    assert n == 2 and len(seen) == 1
+    assert '<chapter id="0001">' not in seen[0].stdin and '<chapter id="0004">' not in seen[0].stdin
+    assert not (root / "translation/ru/volume 1/1.md").exists()
+    assert (root / "translation/ru/volume 1/3.md").exists() and not (root / "translation/ru/volume 2/1.md").exists()
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True).stdout == ""

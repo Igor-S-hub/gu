@@ -41,8 +41,12 @@ def pending(chapters: list[Chapter], root: Path) -> list[Chapter]:
 
 def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         limit_chapters: int | None = None, dry_run: bool = False,
-        usage_path: Path | str | None = None) -> int:
-    """Translate пачка by пачка. Returns the number of глав translated. Raises HardStop."""
+        usage_path: Path | str | None = None, first: int | None = None, last: int | None = None) -> int:
+    """Translate пачка by пачка. Returns the number of глав translated. Raises HardStop.
+
+    `first`/`last` restrict the work to global numbers in that range; `limit_chapters` stops
+    after the пачка that reaches N глав. Every finished пачка is already committed.
+    """
     root = Path(root)
     usage_path = Path(usage_path) if usage_path else root / "usage.jsonl"
     step = cfg.steps["translator"]
@@ -53,12 +57,14 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         if dirty:
             raise HardStop(f"uncommitted files under {OUT_DIR}, clean them first:\n{dirty[:500]}")
     done = 0
-    for batch in batcher.batches(pending(chapters, root), cfg.batch_hanzi):
+    todo = [c for c in pending(chapters, root)
+            if (first is None or c.global_number >= first) and (last is None or c.global_number <= last)]
+    for batch in batcher.batches(todo, cfg.batch_hanzi):
         if limit_chapters is not None and done >= limit_chapters:
             break
         ledger.batch_line(batch)
         inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
-                                      prompt.translator(style, batch), cwd=root)
+                                      prompt.translator(style, batch, _previous(chapters, batch[0], root)), cwd=root)
         if dry_run:
             engine.run(inv, usage_path, dry_run=True)
             done += len(batch)
@@ -74,6 +80,16 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
             raise
         done += len(batch)
     return done
+
+
+def _previous(chapters: list[Chapter], first: Chapter, root: Path) -> tuple[Chapter, str] | None:
+    """The глава before `first` and its committed translation; None for the novel's first глава."""
+    i = first.global_number - 1
+    if i < 1:
+        return None
+    prev = chapters[i - 1]
+    path = out_path(root, prev)
+    return (prev, path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 def _accept(batch: list[Chapter], res: engine.Result, root: Path) -> None:

@@ -50,3 +50,9 @@ def test_missing_role_or_style_is_a_startup_error(tmp_path):
 def test_effort_above_medium_rejected(tmp_path):
     with pytest.raises(ValueError):
         config.load(write_cfg(tmp_path, effort="high"))
+
+
+def test_yo_removed_everywhere_and_orphan_definition_dropped():
+    out = mechanics.render_md(1, parsed([(1, "Ёж[^2].")], title="Всё", notes=[(2, "Ещё."), (5, "Сирота.")]))
+    assert "ё" not in out.lower() and "Сирота" not in out
+    assert out.endswith("[^1]: Еще.\n")
