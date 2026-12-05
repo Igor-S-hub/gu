@@ -1,6 +1,6 @@
-"""Run loop: переводчик -> hard checks -> mechanics -> soft checks/правка -> летописец -> write files -> commit.
+"""Run loop: переводчик -> hard checks -> mechanics -> soft checks/правка -> летописец -> флаги -> write files -> commit.
 
-The limit gate waits before each пачка; a usage-limit error redoes the пачка after the reset. Soft checks, one правка per глава, the летописец (карточка) and флаги run before the files are written. The арбитр and ретроправка (`arbiter.py`) run at period boundaries, after the пачка commit.
+The limit gate waits before each пачка; a usage-limit error anywhere in a пачка (or a periodic step) discards the whole unit and redoes it from fresh sessions after the reset. Soft checks, one правка per глава and the летописец (карточка) run before the files are written; soft флаги are recorded just before the commit. The арбитр and ретроправка (`arbiter.py`) run at period boundaries, after the пачка commit.
 Git and the translation files are the only state: the next глава is the first without a file.
 Nothing is written until the whole пачка passed the hard checks, so a stop leaves nothing behind.
 """
@@ -29,6 +29,95 @@ def pending(chapters: list[Chapter], root: Path) -> list[Chapter]:
     return []
 
 
+class LimitRestart(Exception):
+    """A usage-limit error was hit and waited out: the unit of work in progress (пачка, boundary) is discarded."""
+
+
+def _redo_on_limit(work):
+    """Run `work`; after a usage-limit error (already waited out) run it again from scratch, fresh sessions."""
+    while True:
+        try:
+            return work()
+        except LimitRestart:
+            print("    redoing the unit from a fresh session", flush=True)
+
+
+def _context(cfg: Config, root, usage_path, limits):
+    """Setup shared by `run` and `probe`: (root, usage_path, translator step, style text, limits reader)."""
+    root = Path(root)
+    return (root, Path(usage_path) if usage_path else root / "usage.jsonl", cfg.steps["translator"],
+            cfg.style.read_text(encoding="utf-8"), limits or engine.read_limits)
+
+
+def _log_stop(e: HardStop, flags_path: Path | None = None, batch: list[Chapter] | None = None,
+              boundary: int | None = None) -> None:
+    """The stop line, and the stop's флаги in flags.jsonl when `flags_path` is given.
+
+    `boundary` stands in for the глава of a флаг that has none (periodic steps)."""
+    ledger.stop_line(e.reason, e.session_id)
+    if flags_path is not None:
+        flags = [{**f, "chapter": f["chapter"] or boundary} for f in e.flags] if boundary else e.flags
+        ledger.record_flags(flags_path, batch or [], flags, e.session_id)
+
+
+PROTECTED = (OUT_DIR, TERMBASE_FILE, QUEUE_FILE, card.PLOT_FILE, card.CHARACTERS_FILE)
+
+
+def _discard_drafts(root: Path) -> list[str]:
+    """Story 40: uncommitted changes in pipeline-owned paths are drafts of a killed run; throw them away.
+
+    Only the translation files, термбаза, queue and карточка files are touched. Returns the discarded paths."""
+    out = subprocess.run(["git", "status", "--porcelain", "-z", "-uall", "--", *PROTECTED], cwd=root,
+                         capture_output=True, text=True).stdout
+    gone = []
+    for entry in filter(None, out.split("\0")):
+        status, path = entry[:2], entry[3:]
+        if status == "??":
+            (root / path).unlink(missing_ok=True)
+        else:
+            subprocess.run(["git", "reset", "-q", "--", path], cwd=root, capture_output=True)
+            in_head = subprocess.run(["git", "cat-file", "-e", f"HEAD:{path}"], cwd=root,
+                                     capture_output=True).returncode == 0
+            if in_head:
+                subprocess.run(["git", "checkout", "-q", "HEAD", "--", path], cwd=root, check=True,
+                               capture_output=True)
+            else:
+                (root / path).unlink(missing_ok=True)
+        gone.append(path)
+    if gone:
+        print("discarded uncommitted drafts of an interrupted run:\n" + "\n".join(f"    {p}" for p in gone))
+    return gone
+
+
+PLACEHOLDER = "<built from the previous answer>"
+
+
+def _dry_run_batch(cfg: Config, root: Path, usage_path: Path, batch: list[Chapter],
+                   translator_inv: engine.Invocation) -> None:
+    """Print the translator invocation, then the argv of every later step with a placeholder message.
+
+    Later messages depend on model answers, so only the argv is real; conditional steps are marked."""
+    engine.run(translator_inv, usage_path, dry_run=True)
+    later = []
+    if cfg.card_enabled:
+        later += [("chronicler", ""), ("plot_shrink", " (only if the plot exceeds the limit)")]
+    if cfg.term_check:
+        later.append(("pravka", " (only for a глава with term violations)"))
+    first = batch[0].global_number
+    for b in range(cfg.arbiter_period, batch[-1].global_number + 1, cfg.arbiter_period):
+        if b >= first:
+            if cfg.arbiter_enabled:
+                later += [("arbiter", f" (boundary {b:04d}, only with a non-empty queue)"),
+                          ("retropravka", f" (boundary {b:04d}, only after an applied change)")]
+            if cfg.notes_enabled:
+                later.append(("note_reviewer", f" (boundary {b:04d}, only with new notes)"))
+    for name, note in later:
+        st = cfg.steps[name]
+        print(f"    then {name}{note}:")
+        engine.run(engine.build_invocation(name, st.role_file, st.model, st.effort, PLACEHOLDER, cwd=root),
+                   usage_path, dry_run=True)
+
+
 def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         limit_chapters: int | None = None, dry_run: bool = False,
         usage_path: Path | str | None = None, first: int | None = None, last: int | None = None,
@@ -37,17 +126,11 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
 
     `first`/`last` restrict the work to global numbers in that range; `limit_chapters` stops
     after the пачка that reaches N глав. Every finished пачка is already committed.
+    A usage-limit error discards the whole пачка (or periodic step) and redoes it after the reset.
     """
-    limits = limits or engine.read_limits
-    root = Path(root)
-    usage_path = Path(usage_path) if usage_path else root / "usage.jsonl"
-    step = cfg.steps["translator"]
-    style = cfg.style.read_text(encoding="utf-8")
+    root, usage_path, step, style, limits = _context(cfg, root, usage_path, limits)
     if not dry_run:
-        dirty = subprocess.run(["git", "status", "--porcelain", "--", OUT_DIR], cwd=root,
-                               capture_output=True, text=True).stdout.strip()
-        if dirty:
-            raise HardStop(f"uncommitted files under {OUT_DIR}, clean them first:\n{dirty[:500]}")
+        _discard_drafts(root)
     done = 0
     step_call = lambda inv, extra: _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock)
     if not dry_run:  # a missed арбитр run is caught up first
@@ -60,27 +143,37 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         if limit_chapters is not None and done >= limit_chapters:
             break
         ledger.batch_line(batch)
-        tb = _load_termbase(root)  # re-read every пачка: hand edits are picked up
-        cd = _load_card(cfg, root)
-        inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
-                                      prompt.translator(style, batch, _previous(chapters, batch[0], root), tb, cd),
-                                      cwd=root)
         if dry_run:
-            engine.run(inv, usage_path, dry_run=True)
+            inv = engine.build_invocation(
+                "translator", step.role_file, step.model, step.effort,
+                prompt.translator(style, batch, _previous(chapters, batch[0], root), _load_termbase(root),
+                                  _load_card(cfg, root)), cwd=root)
+            _dry_run_batch(cfg, root, usage_path, batch, inv)
             done += len(batch)
             continue
-        res = _call_step(call, inv, usage_path, {"batch": [c.global_number for c in batch]}, cfg, limits, sleep, clock)
-        ledger.step_line("translator", res)
-        try:
-            _accept(batch, res, root, tb, soft=lambda parsed: _soft_pass(cfg, batch, parsed, tb, root, style, step_call),
-                    chronicle=(lambda parsed: _chronicle(cfg, batch, parsed, cd, root, step_call)) if cd else None)
-        except HardStop as e:
-            ledger.stop_line(e.reason, e.session_id)
-            ledger.record_flags(root / "flags.jsonl", batch, e.flags, e.session_id)
-            raise
+        _redo_on_limit(lambda: _translate_batch(cfg, chapters, batch, root, step, style, step_call))
         done += len(batch)
         _periodic(cfg, chapters, root, batch[-1].global_number, step_call, style)
     return done
+
+
+def _translate_batch(cfg: Config, chapters: list[Chapter], batch: list[Chapter], root: Path, step, style: str,
+                     step_call) -> None:
+    """One пачка from a fresh read of the термбаза and карточка to the commit. May raise LimitRestart."""
+    terms = _load_termbase(root)  # re-read every пачка: hand edits are picked up
+    card_now = _load_card(cfg, root)
+    inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
+                                  prompt.translator(style, batch, _previous(chapters, batch[0], root), terms, card_now),
+                                  cwd=root)
+    res = step_call(inv, {"batch": [c.global_number for c in batch]})
+    ledger.step_line("translator", res)
+    try:
+        _accept(batch, res, root, terms,
+                soft=lambda parsed: _soft_pass(cfg, batch, parsed, terms, root, style, step_call),
+                chronicle=(lambda parsed: _chronicle(cfg, batch, parsed, card_now, root, step_call)) if card_now else None)
+    except HardStop as e:
+        _log_stop(e, root / "flags.jsonl", batch)
+        raise
 
 
 PROBE_DIR = "probe-output"
@@ -94,36 +187,36 @@ def probe(cfg: Config, chapters: list[Chapter], root: Path | str, volume: int, n
     The same steps as `run` up to the правка; no летописец, merge, queue or commit. The result and the флаги
     go to `probe-output/` (untracked); calls are logged in usage.jsonl with `"probe": true`. Returns the md path.
     """
-    limits = limits or engine.read_limits
-    root = Path(root)
-    usage_path = Path(usage_path) if usage_path else root / "usage.jsonl"
+    root, usage_path, step, style, limits = _context(cfg, root, usage_path, limits)
     ch = next((c for c in chapters if c.volume == volume and c.number == number), None)
     if ch is None:
-        raise HardStop(f"probe: no glava {volume}/{number}")
-    step, style = cfg.steps["translator"], cfg.style.read_text(encoding="utf-8")
+        raise HardStop(f"probe: no глава {volume}/{number}")
     step_call = lambda inv, extra: _call_step(call, inv, usage_path, {**extra, "probe": True}, cfg, limits, sleep, clock)
-    batch, tb = [ch], _load_termbase(root)
+    batch, terms = [ch], _load_termbase(root)
     ledger.batch_line(batch)
-    inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
-                                  prompt.translator(style, batch, _previous(chapters, ch, root), tb, card.Card()),
-                                  cwd=root)
-    res = step_call(inv, {"batch": [ch.global_number]})
-    ledger.step_line("translator", res)
-    target = Path(out_dir) if out_dir else root / PROBE_DIR
-    target = target / f"volume {volume}"
+
+    def work():
+        inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
+                                      prompt.translator(style, batch, _previous(chapters, ch, root), terms, card.Card()),
+                                      cwd=root)
+        res = step_call(inv, {"batch": [ch.global_number]})
+        ledger.step_line("translator", res)
+        parsed, flags = _validate(batch, res, soft=lambda p: _soft_pass(cfg, batch, p, terms, root, style, step_call))
+        return res, parsed, flags
     try:
-        parsed, flags = _validate(batch, res, soft=lambda parsed: _soft_pass(cfg, batch, parsed, tb, root, style, step_call))
+        res, parsed, flags = _redo_on_limit(work)
     except HardStop as e:
-        ledger.stop_line(e.reason, e.session_id)
+        _log_stop(e)
         raise
+    target = (Path(out_dir) if out_dir else root / PROBE_DIR) / f"volume {volume}"
     target.mkdir(parents=True, exist_ok=True)
     path = target / f"{number}.md"
     path.write_text(mechanics.render_md(ch.number, parsed[0]), encoding="utf-8")
     (target / f"{number}.flags.jsonl").unlink(missing_ok=True)
     if flags:
         ledger.record_flags(target / f"{number}.flags.jsonl", batch, flags, res.session_id)
-        for fl in flags:
-            ledger.flag_line(fl)
+        for each in flags:
+            ledger.flag_line(each)
     ledger.chapter_line(ch, parsed[0].title)
     return path
 
@@ -138,23 +231,22 @@ def _periodic(cfg: Config, chapters: list[Chapter], root: Path, done_upto: int, 
     for boundary in sorted(todo):
         for step in todo[boundary]:
             try:
-                step()
+                _redo_on_limit(step)
             except HardStop as e:
-                ledger.stop_line(e.reason, e.session_id)
-                ledger.record_flags(root / "flags.jsonl", [],
-                                    [{**f, "chapter": f["chapter"] or boundary} for f in e.flags], e.session_id)
+                _log_stop(e, root / "flags.jsonl", [], boundary)
                 raise
 
 
 def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock) -> engine.Result:
-    """One step call behind the limit gate; a usage-limit answer is discarded and the call redone after the reset."""
-    while True:
-        lim = _gate(cfg.limit_threshold, limits, sleep, clock)
-        res = _call_with_retry(call, inv, usage_path, {**extra, **_used_percent(lim)}, sleep)
-        if not (res.failure and res.failure.kind == "usage_limit"):
-            return res
-        print(f"    usage limit hit mid-{inv.step}, discarded: {res.failure.message[:200]}", flush=True)
+    """One step call behind the limit gate. A usage-limit answer is discarded, the reset is waited out and
+    LimitRestart tells the caller to redo its whole unit (пачка, boundary) from fresh sessions."""
+    lim = _gate(cfg.limit_threshold, limits, sleep, clock)
+    res = _call_with_retry(call, inv, usage_path, {**extra, **_used_percent(lim)}, sleep)
+    if res.failure and res.failure.kind == "usage_limit":
+        print(f"    usage limit hit mid-{inv.step}, unit discarded: {res.failure.message[:200]}", flush=True)
         _wait_after_limit_error(cfg.limit_threshold, limits, sleep, clock)
+        raise LimitRestart
+    return res
 
 
 RESET_MARGIN = 120.0  # seconds to wait after resetsAt
@@ -233,14 +325,14 @@ def _load_card(cfg: Config, root: Path) -> card.Card | None:
         raise HardStop(f"card: {e}") from e
 
 
-def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChapter], cd: card.Card, root: Path,
+def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChapter], card_now: card.Card, root: Path,
                step_call) -> tuple[card.Card, list[dict]]:
     """The летописец once per пачка (an empty or unparseable answer is retried once, then HardStop), then the
     plot limit: one "shorten" call, then a флаг if the plot is still too long. Returns the new card and флаги."""
-    rows = cd.find(prompt.original_text(batch))
+    rows = card_now.find(prompt.original_text(batch))
     step, extra = cfg.steps["chronicler"], {"batch": [c.global_number for c in batch]}
     inv = engine.build_invocation("chronicler", step.role_file, step.model, step.effort,
-                                  prompt.chronicler(cd, rows, batch, parsed), cwd=root)
+                                  prompt.chronicler(card_now, rows, batch, parsed), cwd=root)
     new, err = None, ""
     for _ in range(2):
         res = step_call(inv, extra)
@@ -248,7 +340,7 @@ def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
         if res.failure:
             raise HardStop(f"chronicler engine {res.failure.kind}: {res.failure.message[:300]}", res.session_id)
         try:
-            new = cd.apply(*card.parse_answer(res.text))
+            new = card_now.apply(*card.parse_answer(res.text))
             break
         except card.CardError as e:
             err = str(e)
@@ -272,7 +364,7 @@ def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
     return new, flags
 
 
-def _term_updates(batch: list[Chapter], parsed: list[mirror.ParsedChapter], tb: termbase.Termbase,
+def _term_updates(batch: list[Chapter], parsed: list[mirror.ParsedChapter], terms: termbase.Termbase,
                   root: Path) -> list[str]:
     """Filter, merge and queue the terms of an accepted пачка; append to the files. Returns changed paths."""
     by_id = {p.id: p for p in parsed}
@@ -280,7 +372,7 @@ def _term_updates(batch: list[Chapter], parsed: list[mirror.ParsedChapter], tb: 
     for ch in batch:
         p = by_id[ch.global_number]
         original = ch.title + "\n" + "\n".join(ch.paragraphs)
-        added, collisions = termbase.merge(tb, termbase.filter_new_terms(p.new_terms, original, ch.global_number))
+        added, collisions = termbase.merge(terms, termbase.filter_new_terms(p.new_terms, original, ch.global_number))
         new_lines += [e.line() for e in added]
         queue += [termbase.queue_line(ch.global_number, "collision", t) for _, t in collisions]
         queue += [termbase.queue_line(ch.global_number, "objection", o) for o in p.term_objections]
@@ -326,23 +418,23 @@ def _apply_pravka(res: engine.Result, parsed: mirror.ParsedChapter, asked: set[i
     return True
 
 
-def _soft_pass(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChapter], tb: termbase.Termbase,
+def _soft_pass(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChapter], terms: termbase.Termbase,
                root: Path, style: str, step_call) -> list[dict]:
     """Soft checks, one правка per глава with term violations, re-check. Returns the remaining флаги."""
     by_id = {c.global_number: c for c in batch}
     flags: list[dict] = []
     for p in parsed:
         ch = by_id[p.id]
-        found = checks.soft(p, ch, tb, terms=cfg.term_check)
+        found = checks.soft(p, ch, terms, terms=cfg.term_check)
         remarks = [r for r in map(_finding_remark, found) if r]
         if remarks:
             step = cfg.steps["pravka"]
             inv = engine.build_invocation("pravka", step.role_file, step.model, step.effort,
-                                          prompt.pravka(style, tb, ch, p, remarks), cwd=root)
+                                          prompt.pravka(style, terms, ch, p, remarks), cwd=root)
             res = step_call(inv, {"chapter": ch.global_number})
             ledger.step_line("pravka", res)
             if _apply_pravka(res, p, {n for n, _ in remarks}):
-                found = checks.soft(p, ch, tb, terms=cfg.term_check)
+                found = checks.soft(p, ch, terms, terms=cfg.term_check)
         flags += [_finding_flag(f) for f in found]
     return flags
 
@@ -365,7 +457,7 @@ def _validate(batch: list[Chapter], res: engine.Result, soft=None) -> tuple[list
     return parsed, (soft(parsed) if soft else [])
 
 
-def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.Termbase | None = None,
+def _accept(batch: list[Chapter], res: engine.Result, root: Path, terms: termbase.Termbase | None = None,
             soft=None, chronicle=None) -> None:
     sid = res.session_id
     parsed, soft_flags = _validate(batch, res, soft)
@@ -377,6 +469,10 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.T
             e.flags = soft_flags + e.flags
             raise
         soft_flags += card_flags
+    if soft_flags:  # before the commit, so a crash in between keeps them; they never go into the md
+        ledger.record_flags(root / "flags.jsonl", batch, soft_flags, sid)
+        for each in soft_flags:
+            ledger.flag_line(each)
     by_id = {p.id: p for p in parsed}
     a, b = batch[0], batch[-1]
     msg = f"translate: volume {a.volume}, glavy {a.number}-{b.number} (#{a.global_number}-{b.global_number})"
@@ -394,7 +490,7 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.T
             shutil.move(draft, path)
             placed.append(path)
         files = [str(p.relative_to(root)) for p in placed]
-        files += _term_updates(batch, parsed, tb or termbase.Termbase(), root)
+        files += _term_updates(batch, parsed, terms or termbase.Termbase(), root)
         if new_card:
             (root / card.PLOT_FILE).write_text(new_card.plot_text(), encoding="utf-8")
             (root / card.CHARACTERS_FILE).write_text(new_card.characters_text(), encoding="utf-8")
@@ -420,7 +516,3 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.T
         shutil.rmtree(tmp, ignore_errors=True)
     for ch in batch:
         ledger.chapter_line(ch, by_id[ch.global_number].title)
-    if soft_flags:  # soft флаги never go into the md
-        ledger.record_flags(root / "flags.jsonl", batch, soft_flags, sid)
-        for fl in soft_flags:
-            ledger.flag_line(fl)

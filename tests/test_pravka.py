@@ -127,6 +127,7 @@ def test_failed_pravka_call_does_not_stop_the_run(repo):
 def test_more_than_ten_footnotes_flagged_at_once_without_pravka(repo):
     root, cfg = repo
     (root / "termbase.txt").write_text("")
+    git(root, "add", "."), git(root, "commit", "-qm", "empty termbase")
     notes = "<notes>\n" + "".join(f"[^{i}]: n{i}\n" for i in range(1, 12)) + "</notes>\n"
     call, seen = calls(good_answer(chs()).replace("</chapter>", notes + "</chapter>"))
     runner.run(cfg, chs(), root, call=call)
@@ -162,3 +163,17 @@ def test_config_term_check_defaults_on_and_needs_a_pravka_role_file(tmp_path):
     assert config.load(write_cfg(tmp_path, "term_check = false")).term_check is False
     with pytest.raises(config.ConfigError, match="pravka"):
         config.load(write_cfg(tmp_path, pravka=False))
+
+
+def test_soft_flags_are_recorded_before_the_commit_so_a_failed_commit_keeps_them(repo):
+    root, cfg = repo
+    (root / "termbase.txt").write_text("")
+    git(root, "add", "."), git(root, "commit", "-qm", "empty termbase")
+    hook = root / ".git/hooks/pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    notes = "<notes>\n" + "".join(f"[^{i}]: n{i}\n" for i in range(1, 12)) + "</notes>\n"
+    call, _ = calls(good_answer(chs()).replace("</chapter>", notes + "</chapter>"))
+    with pytest.raises(runner.HardStop, match="commit"):
+        runner.run(cfg, chs(), root, call=call)
+    assert "footnotes_many" in [r["check"] for r in read_flags(root)]

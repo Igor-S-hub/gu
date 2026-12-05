@@ -118,15 +118,31 @@ def test_failed_commit_leaves_no_files_and_nothing_staged(repo):
     assert commits(root) == ["init"]
 
 
-def test_refuses_to_start_with_uncommitted_translation(repo):
+def test_startup_discards_uncommitted_drafts_in_pipeline_paths_and_says_so(repo, capsys):
     root, cfg = repo
+    chs = chapters()
     stray = root / "translation/ru/volume 1/1.md"
     stray.parent.mkdir(parents=True)
     stray.write_text("half written")
+    (root / "termbase.txt").write_text("春秋蝉 | Цикада | гу\n")
+    (root / "notes.txt").write_text("not pipeline-owned")
     seen = []
-    with pytest.raises(runner.HardStop, match="uncommitted"):
-        runner.run(cfg, chapters(), root, call=fake([], seen), limit_chapters=1)
-    assert seen == []
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], seen), limit_chapters=1)
+    out = capsys.readouterr().out
+    assert "discarded" in out and "translation/ru/volume 1/1.md" in out and "termbase.txt" in out
+    assert "Цикада" not in seen[0].stdin and "Абзац 1." in stray.read_text()
+    assert (root / "notes.txt").read_text() == "not pipeline-owned"
+
+
+def test_startup_restores_modified_committed_files(repo):
+    root, cfg = repo
+    chs = chapters()
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=2)
+    done = root / "translation/ru/volume 1/1.md"
+    good = done.read_text()
+    done.write_text("hand scribble")
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[2:3])], []), limit_chapters=1)
+    assert done.read_text() == good
 
 
 def test_tail_of_previous_chapter_comes_from_committed_file_across_batches(repo):
@@ -331,3 +347,34 @@ def test_after_usage_limit_error_without_window_over_threshold_waits_on_highest_
     runner.run(cfg, chs, root, call=lambda inv, u, extra=None: answers.pop(0), limit_chapters=1,
                sleep=sleeps.append, clock=lambda: 1000.0, limits=lambda: reads.pop(0))
     assert sleeps == [4000 + 120 - 1000]
+
+
+def test_usage_limit_in_a_later_step_discards_the_whole_pachka_and_redoes_it_from_the_translator(repo):
+    root, cfg = repo
+    chs = chapters()
+    shrink = Step("m3", "low", root / "role.md")
+    cfg = Config(250, cfg.style, {**cfg.steps, "chronicler": Step("m2", "low", root / "role.md"), "plot_shrink": shrink},
+                 term_check=False)
+    limit_err = engine.Result(None, "s", engine.Tokens(), 1, 0.1, engine.Failure("usage_limit", "usage limit"))
+    card_ok = "<plot>\nX\n</plot>\n<characters>\n</characters>\n"
+    answers = [good_answer(chs[:2]), limit_err, good_answer(chs[:2]), card_ok]
+    seen = []
+
+    def call(inv, usage_path, extra=None):
+        seen.append(inv.step)
+        a = answers.pop(0)
+        return a if isinstance(a, engine.Result) else engine.Result(a, "s", engine.Tokens(), 0, 1)
+    sleeps = []
+    runner.run(cfg, chs, root, call=call, limit_chapters=1, sleep=sleeps.append, clock=lambda: 0.0)
+    assert seen == ["translator", "chronicler", "translator", "chronicler"] and sleeps
+    assert len(commits(root)) == 2
+
+
+def test_dry_run_prints_translator_and_the_argv_of_later_steps(repo, capsys):
+    root, cfg = repo
+    cfg = Config(250, cfg.style, {**cfg.steps, "chronicler": Step("m2", "low", root / "role.md"),
+                                  "plot_shrink": Step("m3", "low", root / "role.md")}, term_check=False)
+    runner.run(cfg, chapters(), root, call=fake([], []), limit_chapters=1, dry_run=True)
+    out = capsys.readouterr().out
+    assert "-m m " in out and "then chronicler" in out and "-m m2 " in out and "then plot_shrink" in out
+    assert commits(root) == ["init"]

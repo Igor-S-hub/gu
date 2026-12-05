@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--limit-chapters", type=int, help="stop after at least N глав")
     r.add_argument("--from", dest="first", type=int, help="first global глава number to translate")
     r.add_argument("--to", dest="last", type=int, help="last global глава number to translate")
-    r.add_argument("--dry-run", action="store_true", help="print invocations, do not call codex")
+    r.add_argument("--dry-run", action="store_true", help="print the translator invocation and the argv of each later step (placeholder messages, since they depend on model answers; conditional steps are marked), do not call codex")
     pr = sub.add_parser("probe", help="translate one глава with an empty карточка into probe-output/, change nothing else")
     pr.add_argument("target", help="<volume>/<n>, e.g. 4/18")
     pr.add_argument("--config", default="pipeline.toml")

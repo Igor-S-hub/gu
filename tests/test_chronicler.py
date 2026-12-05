@@ -185,6 +185,7 @@ def test_failed_commit_leaves_the_card_files_untouched(repo):
 def test_bad_card_table_stops_before_any_call(repo):
     root, cfg = repo
     (root / card.CHARACTERS_FILE).write_text("方 | | Фан | муж | 1 |\n")
+    git(root, "add", "."), git(root, "commit", "-qm", "bad card")
     call, seen = calls()
     with pytest.raises(runner.HardStop, match="card"):
         runner.run(cfg, chs(), root, call=call)
