@@ -20,6 +20,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--from", dest="first", type=int, help="first global глава number to translate")
     r.add_argument("--to", dest="last", type=int, help="last global глава number to translate")
     r.add_argument("--dry-run", action="store_true", help="print invocations, do not call codex")
+    pr = sub.add_parser("probe", help="translate one глава with an empty карточка into probe-output/, change nothing else")
+    pr.add_argument("target", help="<volume>/<n>, e.g. 4/18")
+    pr.add_argument("--config", default="pipeline.toml")
+    pr.add_argument("--original", default="original")
+    pr.add_argument("--root", default=".")
+    pr.add_argument("--out", help="output directory (default: <root>/probe-output)")
     args = ap.parse_args(argv)
     try:
         cfg = config.load(args.config)
@@ -27,6 +33,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"config error: {e}", file=sys.stderr)
         return 2
     chapters = corpus.load(args.original)
+    if args.cmd == "probe":
+        try:
+            vol, n = (int(x) for x in args.target.split("/"))
+            print(runner.probe(cfg, chapters, Path(args.root), vol, n, out_dir=args.out))
+        except ValueError:
+            print("probe target must look like 4/18", file=sys.stderr)
+            return 2
+        except runner.HardStop:
+            return 1
+        return 0
     try:
         runner.run(cfg, chapters, Path(args.root), limit_chapters=args.limit_chapters,
                    first=args.first, last=args.last,

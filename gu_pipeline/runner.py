@@ -83,6 +83,51 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
     return done
 
 
+PROBE_DIR = "probe-output"
+
+
+def probe(cfg: Config, chapters: list[Chapter], root: Path | str, volume: int, number: int, call=engine.run,
+          usage_path: Path | str | None = None, out_dir: Path | str | None = None,
+          sleep=time.sleep, clock=time.time, limits=None) -> Path:
+    """One глава, empty карточка, current термбаза: translator, hard checks, soft checks, правка.
+
+    The same steps as `run` up to the правка; no летописец, merge, queue or commit. The result and the флаги
+    go to `probe-output/` (untracked); calls are logged in usage.jsonl with `"probe": true`. Returns the md path.
+    """
+    limits = limits or engine.read_limits
+    root = Path(root)
+    usage_path = Path(usage_path) if usage_path else root / "usage.jsonl"
+    ch = next((c for c in chapters if c.volume == volume and c.number == number), None)
+    if ch is None:
+        raise HardStop(f"probe: no glava {volume}/{number}")
+    step, style = cfg.steps["translator"], cfg.style.read_text(encoding="utf-8")
+    step_call = lambda inv, extra: _call_step(call, inv, usage_path, {**extra, "probe": True}, cfg, limits, sleep, clock)
+    batch, tb = [ch], _load_termbase(root)
+    ledger.batch_line(batch)
+    inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
+                                  prompt.translator(style, batch, _previous(chapters, ch, root), tb, card.Card()),
+                                  cwd=root)
+    res = step_call(inv, {"batch": [ch.global_number]})
+    ledger.step_line("translator", res)
+    target = Path(out_dir) if out_dir else root / PROBE_DIR
+    target = target / f"volume {volume}"
+    try:
+        parsed, flags = _validate(batch, res, soft=lambda parsed: _soft_pass(cfg, batch, parsed, tb, root, style, step_call))
+    except HardStop as e:
+        ledger.stop_line(e.reason, e.session_id)
+        raise
+    target.mkdir(parents=True, exist_ok=True)
+    path = target / f"{number}.md"
+    path.write_text(mechanics.render_md(ch.number, parsed[0]), encoding="utf-8")
+    (target / f"{number}.flags.jsonl").unlink(missing_ok=True)
+    if flags:
+        ledger.record_flags(target / f"{number}.flags.jsonl", batch, flags, res.session_id)
+        for fl in flags:
+            ledger.flag_line(fl)
+    ledger.chapter_line(ch, parsed[0].title)
+    return path
+
+
 def _periodic(cfg: Config, chapters: list[Chapter], root: Path, done_upto: int, step_call, style: str) -> None:
     """For every passed boundary without its report: the арбитр (and its ретроправки), then the рецензент примечаний."""
     todo: dict[int, list] = {b: [] for b in range(cfg.arbiter_period, done_upto + 1, cfg.arbiter_period)}
@@ -302,8 +347,8 @@ def _soft_pass(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
     return flags
 
 
-def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.Termbase | None = None,
-            soft=None, chronicle=None) -> None:
+def _validate(batch: list[Chapter], res: engine.Result, soft=None) -> tuple[list[mirror.ParsedChapter], list[dict]]:
+    """Parse the answer, hard checks, then soft checks and правка. Returns the parsed глав and the soft флаги."""
     sid = res.session_id
     if res.failure:
         raise HardStop(f"engine {res.failure.kind}: {res.failure.message[:300]}", sid,
@@ -317,7 +362,13 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.T
         raise HardStop("hard checks: " + "; ".join(
             f"{f.check} глава {f.chapter} {f.detail}".strip() for f in found[:10]), sid,
             [_finding_flag(f) for f in found])
-    soft_flags = soft(parsed) if soft else []
+    return parsed, (soft(parsed) if soft else [])
+
+
+def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.Termbase | None = None,
+            soft=None, chronicle=None) -> None:
+    sid = res.session_id
+    parsed, soft_flags = _validate(batch, res, soft)
     new_card = None
     if chronicle:
         try:
