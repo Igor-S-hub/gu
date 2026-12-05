@@ -1,0 +1,175 @@
+"""Термбаза: a plain line-oriented file kept in git, plus the арбитр queue.
+
+File `termbase.txt` (repo root; a missing file is an empty термбаза).
+One entry per line, fields separated by ` | `; blank lines and lines starting with `#` are ignored:
+
+    zh | ru | type | note | first chapter | aliases | status | core
+
+- type: one of TYPES; note: free text (may be empty); first chapter: global глава number (may be empty);
+- aliases: zh strings separated by `,` (may be empty); status: `действующий` (default) or `устаревший`;
+- core: `core` marks an entry that goes into every prompt (empty otherwise).
+Trailing fields may be omitted (at least zh, ru, type). Hand edits are picked up on the next пачка
+because the file is read before every пачка. Merging only appends lines, so hand edits and comments survive.
+
+Queue `arbiter-queue.txt`: one item per line, `chapter | kind | text`, kind is `collision` or `objection`.
+It is appended on acceptance and committed with the пачка, so it survives a restart.
+
+Only `zh — ru` (plus the note when present) reaches the prompt; type, first chapter, aliases and
+status never do. Entries with status `устаревший` are not offered to the переводчик.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+TYPES = ("персонаж", "организация", "место", "гу", "приём", "ступень/понятие", "существо",
+         "титул/прозвище", "прочее")
+CURRENT, OBSOLETE = "действующий", "устаревший"
+SEP = " | "
+
+
+class TermbaseError(ValueError):
+    pass
+
+
+@dataclass
+class Entry:
+    zh: str
+    ru: str
+    type: str
+    note: str = ""
+    first: int | None = None
+    aliases: tuple[str, ...] = ()
+    status: str = CURRENT
+    core: bool = False
+
+    def line(self) -> str:
+        return SEP.join([self.zh, self.ru, self.type, self.note, "" if self.first is None else str(self.first),
+                         ",".join(self.aliases), "" if self.status == CURRENT else self.status,
+                         "core" if self.core else ""]).rstrip(" |")
+
+
+def parse_line(raw: str) -> Entry:
+    f = [x.strip() for x in raw.split("|")]
+    if len(f) < 3 or len(f) > 8 or not f[0] or not f[1]:
+        raise TermbaseError(f"bad termbase line: {raw[:80]!r}")
+    f += [""] * (8 - len(f))
+    zh, ru, typ, note, first, aliases, status, core = f
+    if typ not in TYPES:
+        raise TermbaseError(f"unknown type {typ!r}: {raw[:80]!r}")
+    if status not in ("", CURRENT, OBSOLETE) or core not in ("", "core"):
+        raise TermbaseError(f"bad status/core: {raw[:80]!r}")
+    if first and not first.isdigit():
+        raise TermbaseError(f"bad first chapter: {raw[:80]!r}")
+    return Entry(zh, ru, typ, note, int(first) if first else None,
+                 tuple(a.strip() for a in aliases.split(",") if a.strip()), status or CURRENT, core == "core")
+
+
+class Termbase:
+    def __init__(self, entries: list[Entry] | None = None):
+        self.entries: list[Entry] = list(entries or [])
+
+    @classmethod
+    def load(cls, path: Path | str) -> "Termbase":
+        path = Path(path)
+        if not path.exists():
+            return cls()
+        out = []
+        for n, ln in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if ln.strip() and not ln.lstrip().startswith("#"):
+                try:
+                    out.append(parse_line(ln))
+                except TermbaseError as e:
+                    raise TermbaseError(f"{path}:{n}: {e}") from e
+        return cls(out)
+
+    def core(self) -> list[Entry]:
+        return [e for e in self.entries if e.core and e.status == CURRENT]
+
+    def keys(self) -> set[str]:
+        return {k for e in self.entries for k in (e.zh, *e.aliases)}
+
+    def find(self, text: str) -> list[Entry]:
+        """Non-core current entries whose zh or alias occurs in text; longest match first, no single-char keys."""
+        index: dict[str, Entry] = {}
+        for e in self.entries:
+            if e.status == CURRENT:
+                for k in (e.zh, *e.aliases):
+                    if len(k) > 1:
+                        index.setdefault(k, e)
+        keys = sorted(index, key=len, reverse=True)
+        found: list[Entry] = []
+        i = 0
+        while i < len(text):
+            k = next((k for k in keys if text.startswith(k, i)), None)
+            if k is None:
+                i += 1
+                continue
+            if index[k] not in found:
+                found.append(index[k])
+            i += len(k)
+        return [e for e in found if not e.core]
+
+    def glossary(self, text: str) -> str:
+        """`<glossary>` block: core first (stable), then entries found in text. Empty string when nothing."""
+        lines = [f"{e.zh} — {e.ru}" + (f" — {e.note}" if e.note else "") for e in self.core() + self.find(text)]
+        return "<glossary>\n" + "\n".join(lines) + "\n</glossary>\n\n" if lines else ""
+
+
+def filter_new_terms(lines: list[str], original: str, first: int) -> list[Entry]:
+    """Keep `zh — ru — type — note` lines: zh in the глава's original, not single-char, type in TYPES."""
+    out = []
+    for ln in lines:
+        p = [x.strip() for x in ln.split(" — ", 3)]
+        if len(p) < 3 or "|" in ln:
+            continue
+        zh, ru, typ = p[:3]
+        if len(zh) < 2 or not ru or typ not in TYPES or zh not in original:
+            continue
+        out.append(Entry(zh, ru, typ, p[3] if len(p) > 3 else "", first))
+    return out
+
+
+def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tuple[str, str]]]:
+    """Add candidates not yet known (the first variant is fixed). Returns (added, collisions).
+
+    A collision is a new zh whose ru is already taken by another entry; it is still added and also queued.
+    """
+    added, collisions = [], []
+    for c in candidates:
+        if c.zh in tb.keys():
+            continue
+        taken = next((e for e in tb.entries if e.ru == c.ru), None)
+        if taken:
+            collisions.append((c.zh, f"{c.zh} — {c.ru} (ru already used for {taken.zh})"))
+        tb.entries.append(c)
+        added.append(c)
+    return added, collisions
+
+
+def append_lines(path: Path | str, lines: list[str]) -> None:
+    """Append lines to a text file, keeping a newline boundary; no-op for an empty list."""
+    if not lines:
+        return
+    path = Path(path)
+    old = path.read_text(encoding="utf-8") if path.exists() else ""
+    if old and not old.endswith("\n"):
+        old += "\n"
+    path.write_text(old + "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def queue_line(chapter: int, kind: str, text: str) -> str:
+    return SEP.join([f"{chapter:04d}", kind, text.replace("|", "/")])
+
+
+def read_queue(path: Path | str) -> list[tuple[int, str, str]]:
+    path = Path(path)
+    if not path.exists():
+        return []
+    rows = []
+    for ln in path.read_text(encoding="utf-8").splitlines():
+        if ln.strip():
+            c, k, t = (x.strip() for x in ln.split("|", 2))
+            rows.append((int(c), k, t))
+    return rows

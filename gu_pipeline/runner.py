@@ -14,11 +14,13 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import batcher, checks, engine, ledger, mechanics, mirror, prompt
+from . import batcher, checks, engine, ledger, mechanics, mirror, prompt, termbase
 from .config import Config
 from .corpus import Chapter
 
 OUT_DIR = "translation/ru"
+TERMBASE_FILE = "termbase.txt"
+QUEUE_FILE = "arbiter-queue.txt"
 
 
 class HardStop(Exception):
@@ -73,8 +75,10 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         if limit_chapters is not None and done >= limit_chapters:
             break
         ledger.batch_line(batch)
+        tb = _load_termbase(root)  # re-read every пачка: hand edits are picked up
         inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
-                                      prompt.translator(style, batch, _previous(chapters, batch[0], root)), cwd=root)
+                                      prompt.translator(style, batch, _previous(chapters, batch[0], root), tb),
+                                      cwd=root)
         if dry_run:
             engine.run(inv, usage_path, dry_run=True)
             done += len(batch)
@@ -90,7 +94,7 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
             _wait_after_limit_error(cfg.limit_threshold, limits, sleep, clock)
         ledger.step_line("translator", res)
         try:
-            _accept(batch, res, root)
+            _accept(batch, res, root, tb)
         except HardStop as e:
             ledger.stop_line(e.reason, e.session_id)
             ledger.record_flags(root / "flags.jsonl", batch, e.flags, e.session_id)
@@ -158,6 +162,30 @@ def _call_with_retry(call, inv, usage_path, extra, sleep) -> engine.Result:
             ledger.wait_line(printed * PROGRESS_EVERY)
 
 
+def _load_termbase(root: Path) -> termbase.Termbase:
+    try:
+        return termbase.Termbase.load(root / TERMBASE_FILE)
+    except termbase.TermbaseError as e:
+        raise HardStop(f"termbase: {e}") from e
+
+
+def _term_updates(batch: list[Chapter], parsed: list[mirror.ParsedChapter], tb: termbase.Termbase,
+                  root: Path) -> list[str]:
+    """Filter, merge and queue the terms of an accepted пачка; append to the files. Returns changed paths."""
+    by_id = {p.id: p for p in parsed}
+    new_lines, queue = [], []
+    for ch in batch:
+        p = by_id[ch.global_number]
+        original = ch.title + "\n" + "\n".join(ch.paragraphs)
+        added, collisions = termbase.merge(tb, termbase.filter_new_terms(p.new_terms, original, ch.global_number))
+        new_lines += [e.line() for e in added]
+        queue += [termbase.queue_line(ch.global_number, "collision", t) for _, t in collisions]
+        queue += [termbase.queue_line(ch.global_number, "objection", o) for o in p.term_objections]
+    termbase.append_lines(root / TERMBASE_FILE, new_lines)
+    termbase.append_lines(root / QUEUE_FILE, queue)
+    return [f for f, ls in ((TERMBASE_FILE, new_lines), (QUEUE_FILE, queue)) if ls]
+
+
 def _previous(chapters: list[Chapter], first: Chapter, root: Path) -> tuple[Chapter, str] | None:
     """The глава before `first` and its committed translation; None for the novel's first глава."""
     prev = next((c for c in chapters if c.global_number == first.global_number - 1), None)
@@ -176,7 +204,7 @@ def _finding_flag(f: checks.Finding) -> dict:
     return flag(f.check, f.chapter, int(m.group(1)) if m else None, m.group(2) if m else f.detail)
 
 
-def _accept(batch: list[Chapter], res: engine.Result, root: Path) -> None:
+def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.Termbase | None = None) -> None:
     sid = res.session_id
     if res.failure:
         raise HardStop(f"engine {res.failure.kind}: {res.failure.message[:300]}", sid,
@@ -195,6 +223,7 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path) -> None:
     msg = f"translate: volume {a.volume}, glavy {a.number}-{b.number} (#{a.global_number}-{b.global_number})"
     tmp = Path(tempfile.mkdtemp(prefix=".pipeline-tmp-", dir=root))
     placed: list[Path] = []
+    saved = {f: (root / f).read_bytes() if (root / f).exists() else None for f in (TERMBASE_FILE, QUEUE_FILE)}
     try:
         drafts = []
         for ch in batch:
@@ -206,6 +235,7 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path) -> None:
             shutil.move(draft, path)
             placed.append(path)
         files = [str(p.relative_to(root)) for p in placed]
+        files += _term_updates(batch, parsed, tb or termbase.Termbase(), root)
         subprocess.run(["git", "add", "--", *files], cwd=root, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-q", "-m", msg, "--", *files], cwd=root, check=True,
                        capture_output=True)
@@ -215,6 +245,12 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path) -> None:
                            cwd=root, capture_output=True)
             for p in placed:
                 p.unlink(missing_ok=True)
+        for f, old in saved.items():  # undo the appended term lines
+            if old is None:
+                (root / f).unlink(missing_ok=True)
+            else:
+                (root / f).write_bytes(old)
+            subprocess.run(["git", "reset", "-q", "--", f], cwd=root, capture_output=True)
         detail = e.stderr.decode(errors="replace") if isinstance(e, subprocess.CalledProcessError) else str(e)
         raise HardStop(f"commit: {detail[:300]}", sid) from e
     finally:

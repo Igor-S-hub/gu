@@ -1,0 +1,128 @@
+"""Термбаза: exact-logic unit tests plus the run loop wiring (fake Engine, throwaway git repo)."""
+
+import subprocess
+
+import pytest
+
+from gu_pipeline import prompt, runner, termbase
+from gu_pipeline.corpus import Chapter
+from gu_pipeline.termbase import Entry, Termbase
+from test_run_loop import repo, fake, chapters, no_real_codex  # noqa: F401
+
+
+def tb(*lines):
+    return Termbase([termbase.parse_line(x) for x in lines])
+
+
+def test_missing_file_is_empty(tmp_path):
+    assert Termbase.load(tmp_path / "nope.txt").entries == []
+
+
+def test_file_roundtrip_with_comments(tmp_path):
+    p = tmp_path / "t.txt"
+    p.write_text("# comment\n\n方源 | Фан Юань | персонаж | муж. | 1 | 源哥,小源 | действующий | core\n"
+                 "蛊虫 | гу | гу\n", encoding="utf-8")
+    t = Termbase.load(p)
+    e = t.entries[0]
+    assert (e.zh, e.ru, e.first, e.aliases, e.core) == ("方源", "Фан Юань", 1, ("源哥", "小源"), True)
+    assert t.entries[1].status == "действующий" and not t.entries[1].core
+    assert termbase.parse_line(e.line()) == e
+
+
+def test_bad_line_names_file_and_line(tmp_path):
+    p = tmp_path / "t.txt"
+    p.write_text("a | b | нет-такого-типа\n", encoding="utf-8")
+    with pytest.raises(termbase.TermbaseError, match=r"t\.txt:1"):
+        Termbase.load(p)
+
+
+def test_find_longest_first_no_single_char_and_aliases():
+    t = tb("春秋蝉 | Весенне-осенняя цикада | гу", "春秋 | Весна и осень | прочее", "蝉 | цикада | гу",
+           "方源 | Фан Юань | персонаж | | | 源哥")
+    assert [e.zh for e in t.find("春秋蝉在叫")] == ["春秋蝉"]
+    assert [e.zh for e in t.find("春秋来了，蝉")] == ["春秋"]  # single-char key 蝉 never matches
+    assert [e.zh for e in t.find("源哥说")] == ["方源"]
+
+
+def test_glossary_core_first_note_only_when_present_no_metadata():
+    t = tb("方源 | Фан Юань | персонаж | | 1 | 源哥 | действующий | core",
+           "春秋蝉 | Цикада | гу | запасная жизнь | 5", "月光蛊 | Лунный гу | гу")
+    g = t.glossary("月光蛊 and 春秋蝉 and 方源")
+    assert g == "<glossary>\n方源 — Фан Юань\n月光蛊 — Лунный гу\n春秋蝉 — Цикада — запасная жизнь\n</glossary>\n\n"
+    assert "персонаж" not in g and "源哥" not in g and "действующий" not in g
+    assert Termbase().glossary("春秋蝉") == ""
+
+
+def test_obsolete_not_offered():
+    assert tb("春秋蝉 | Цикада | гу | | | | устаревший").glossary("春秋蝉") == ""
+
+
+def test_filter_new_terms():
+    lines = ["春秋蝉 — Цикада — гу — заметка", "不在 — нет — гу", "蝉 — цикада — гу", "月光蛊 — Лунный гу — зверушка",
+             "月光蛊 — Лунный гу — гу", "мусор"]
+    out = termbase.filter_new_terms(lines, "春秋蝉 月光蛊", 7)
+    assert [(e.zh, e.note, e.first) for e in out] == [("春秋蝉", "заметка", 7), ("月光蛊", "", 7)]
+
+
+def test_merge_first_variant_fixed_and_collision():
+    t = tb("方源 | Фан Юань | персонаж")
+    cands = [Entry("方源", "Фан Юань-2", "персонаж"), Entry("房远", "Фан Юань", "персонаж"),
+             Entry("春秋蝉", "Цикада", "гу")]
+    added, coll = termbase.merge(t, cands)
+    assert [e.zh for e in added] == ["房远", "春秋蝉"]
+    assert len(coll) == 1 and "房远" in coll[0][1]
+    assert t.entries[0].ru == "Фан Юань"
+
+
+def test_prompt_glossary_between_style_and_chapters():
+    chs = chapters()[:1]
+    msg = prompt.translator("STYLE", chs, None, tb("标题 | Заг | прочее | | | | | core"))
+    assert msg.index("STYLE") < msg.index("<glossary>") < msg.index('<chapter id="0001">')
+    assert "标题 — Заг\n" in msg
+
+
+def answer_with_terms(chs, extra):
+    return "".join(
+        f'<chapter id="{c.global_number:04d}">\n<title>З</title>\n'
+        + "".join(f"[{i}] А.\n" for i in range(1, len(c.paragraphs) + 1)) + extra + "</chapter>\n"
+        for c in chs)
+
+
+CH = [Chapter(1, 1, 1, "标题", ["春秋蝉。", "乙乙。"], 100)]
+TERMS = ("<new_terms>\n春秋蝉 — Цикада — гу — нота\n不在 — нет — гу\n</new_terms>\n"
+         "<term_objections>\n方源: лучше иначе\n</term_objections>\n")
+
+
+def test_accepted_batch_merges_queues_and_commits_together(repo):
+    root, cfg = repo
+    runner.run(cfg, CH, root, call=fake([answer_with_terms(CH, TERMS)], []))
+    assert (root / "termbase.txt").read_text(encoding="utf-8") == "春秋蝉 | Цикада | гу | нота | 1\n"
+    assert termbase.read_queue(root / "arbiter-queue.txt") == [(1, "objection", "方源: лучше иначе")]
+    files = subprocess.run(["git", "show", "--name-only", "--format=", "HEAD"], cwd=root, capture_output=True,
+                           text=True).stdout.split()
+    assert {"termbase.txt", "arbiter-queue.txt"} <= set(files)
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True).stdout == ""
+
+
+def test_rejected_batch_leaves_termbase_and_queue_untouched(repo):
+    root, cfg = repo
+    bad = answer_with_terms(CH, TERMS).replace("[2] А.\n", "")  # missing paragraph: hard failure
+    with pytest.raises(runner.HardStop):
+        runner.run(cfg, CH, root, call=fake([bad], []))
+    assert not (root / "termbase.txt").exists() and not (root / "arbiter-queue.txt").exists()
+
+
+def test_hand_edit_picked_up_next_batch_and_in_prompt(repo):
+    root, cfg = repo
+    chs = [Chapter(1, 1, 1, "标题", ["春秋蝉。"], 100), Chapter(1, 2, 2, "标题", ["春秋蝉。"], 100)]
+    cfg = type(cfg)(100, cfg.style, cfg.steps)  # one глава per пачка
+    seen = []
+    call = fake([answer_with_terms(chs[:1], ""), answer_with_terms(chs[1:], "")], seen)
+
+    def edit_after_first(inv, usage_path, extra=None):
+        res = call(inv, usage_path, extra)
+        if len(seen) == 1:
+            (root / "termbase.txt").write_text("春秋蝉 | РУЧНОЙ | гу\n", encoding="utf-8")
+        return res
+    runner.run(cfg, chs, root, call=edit_after_first)
+    assert "春秋蝉 — РУЧНОЙ" not in seen[0].stdin and "春秋蝉 — РУЧНОЙ" in seen[1].stdin

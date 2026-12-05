@@ -11,10 +11,14 @@ The термбаза is committed with the пачка. See spec: Termbase, user 
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Lookup is longest-first over zh keys and aliases, with no single-character keys.
-- [ ] Type, first chapter, aliases and status never reach the prompt.
-- [ ] Terms from a rejected (uncommitted) пачка never reach the термбаза or the queue.
-- [ ] The queue persists in git and survives a restart.
-- [ ] The file stays readable and editable by hand. A hand edit is picked up on the next пачка.
+- [x] Lookup is longest-first over zh keys and aliases, with no single-character keys.
+- [x] Type, first chapter, aliases and status never reach the prompt.
+- [x] Terms from a rejected (uncommitted) пачка never reach the термбаза or the queue.
+- [x] The queue persists in git and survives a restart.
+- [x] The file stays readable and editable by hand. A hand edit is picked up on the next пачка.
+
+## Answer
+
+Implemented in `gu_pipeline/termbase.py` (format documented in its docstring): `termbase.txt` with ` | `-separated fields `zh | ru | type | note | first | aliases | status | core`, `arbiter-queue.txt` with `chapter | kind | text`. Both live in the repo root; a missing file is an empty термбаза. Wired into `prompt.translator` (`<glossary>` right after `style.md`: core first, then found terms) and `runner` (the термбаза is re-read before every пачка, so hand edits are picked up). On acceptance the filtered new terms are appended to `termbase.txt` and objections and ru collisions to the queue, in the same commit as the пачка. A ru collision is added to the термбаза and queued; an existing zh with a different ru is ignored (first variant fixed). Entries with status `устаревший` are not offered to the переводчик. Tests: `tests/test_termbase.py`.
