@@ -372,9 +372,9 @@ def _term_updates(batch: list[Chapter], parsed: list[mirror.ParsedChapter], term
     for ch in batch:
         p = by_id[ch.global_number]
         original = ch.title + "\n" + "\n".join(ch.paragraphs)
-        added, collisions = termbase.merge(terms, termbase.filter_new_terms(p.new_terms, original, ch.global_number))
+        added, queued_terms = termbase.merge(terms, termbase.filter_new_terms(p.new_terms, original, ch.global_number))
         new_lines += [e.line() for e in added]
-        queue += [termbase.queue_line(ch.global_number, "collision", t) for _, t in collisions]
+        queue += [termbase.queue_line(ch.global_number, kind, t) for _, t, kind in queued_terms]
         queue += [termbase.queue_line(ch.global_number, "objection", o) for o in p.term_objections]
     termbase.append_lines(root / TERMBASE_FILE, new_lines)
     termbase.append_lines(root / QUEUE_FILE, queue)

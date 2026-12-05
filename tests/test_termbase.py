@@ -147,3 +147,10 @@ def test_read_queue_rejects_short_lines(tmp_path):
     p.write_text("0001 | objection\n", encoding="utf-8")
     with pytest.raises(termbase.TermbaseError, match="bad queue line"):
         termbase.read_queue(p)
+
+
+def test_merge_queues_a_suspected_alias_with_its_own_kind():
+    t = tb("古月方源 | Гу Юэ Фан Юань | персонаж")
+    added, queued = termbase.merge(t, [Entry("古月方", "Гу Юэ Фан Юань", "персонаж"), Entry("房远", "Гу Юэ Фан Юань", "персонаж")])
+    assert added == [] and [(z, k) for z, _, k in queued] == [("古月方", "alias"), ("房远", "collision")]
+    assert "suspected alias of 古月方源" in queued[0][1]

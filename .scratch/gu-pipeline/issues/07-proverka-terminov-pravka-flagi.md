@@ -24,3 +24,5 @@ See spec: Checks (soft), user stories 14–19.
 - `runner._soft_pass`: one правка per глава (`prompt.pravka`: remarks `[n]`, оригинал + translation of affected paragraphs ±1, style.md, glossary), logged as step `pravka` in `usage.jsonl`, behind the limit gate. The answer is applied only if it parses as `[n]` lines, asks for nothing extra and has no CJK; otherwise it is ignored, as is a failed call. After the re-check the remainder goes to `flags.jsonl` and stdout after the commit, never into the md.
 - Tests: `tests/test_soft_checks.py`, `tests/test_pravka.py`.
 - Single-character zh keys are deliberately skipped by the term check (`len(k) > 1`): a noise guard, consistent with `Termbase.find`/`load`, which reject or ignore them. An `устаревший` ru that only occurs inside a current term's ru span (old "Дао" in current "Великое Дао") is not a violation.
+
+Final review fix: the term check finds keys by longest match (like `Termbase.find`), so 古月 inside 古月方源 raises no `term_missing`; a `term_missing` finding is emitted for each paragraph (up to 5) where the term occurs.

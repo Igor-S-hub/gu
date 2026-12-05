@@ -11,7 +11,7 @@ One entry per line, fields separated by ` | `; blank lines and lines starting wi
 Trailing fields may be omitted (at least zh, ru, type). Hand edits are picked up on the next пачка
 because the file is read before every пачка. Merging only appends lines, so hand edits and comments survive.
 
-Queue `arbiter-queue.txt`: one item per line, `chapter | kind | text`, kind is `collision` or `objection`.
+Queue `arbiter-queue.txt`: one item per line, `chapter | kind | text`, kind is `collision`, `alias` (a suspected alias: same ru, overlapping zh) or `objection`.
 It is appended on acceptance and committed with the пачка, so it survives a restart.
 
 Only `zh — ru` (plus the note when present) reaches the prompt; type, first chapter, aliases and
@@ -140,22 +140,26 @@ def filter_new_terms(lines: list[str], original: str, first: int) -> list[Entry]
     return out
 
 
-def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tuple[str, str]]]:
-    """Add candidates not yet known (the first variant is fixed). Returns (added, collisions).
+def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tuple[str, str, str]]]:
+    """Add candidates not yet known (the first variant is fixed). Returns (added, queued).
 
-    A collision is a new zh whose ru is already taken by another entry; it is only queued for the арбитр and not added.
+    A candidate whose ru is already taken by another entry is only queued for the арбитр and not added, as
+    `(zh, text, kind)`: kind `alias` when its zh contains, or is contained in, a key of that entry (a suspected
+    alias of the same thing), else `collision` (two different things with one ru).
     """
-    added, collisions = [], []
+    added, queued = [], []
     for c in candidates:
         if c.zh in tb.keys():
             continue
         taken = next((e for e in tb.entries if e.ru == c.ru), None)
         if taken:
-            collisions.append((c.zh, f"{c.zh} — {c.ru} (ru already used for {taken.zh})"))
+            alias = any(k in c.zh or c.zh in k for k in (taken.zh, *taken.aliases))
+            note = f"suspected alias of {taken.zh}" if alias else f"ru already used for {taken.zh}"
+            queued.append((c.zh, f"{c.zh} — {c.ru} ({note})", "alias" if alias else "collision"))
             continue
         tb.entries.append(c)
         added.append(c)
-    return added, collisions
+    return added, queued
 
 
 def append_lines(path: Path | str, lines: list[str]) -> None:

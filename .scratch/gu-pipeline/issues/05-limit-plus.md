@@ -29,3 +29,5 @@ See spec: user stories 36–38, 42.
 - Verified 2026-12-05: one read-only `account/rateLimits/read` call against the real `codex app-server` returned `result.rateLimits.primary/secondary` with `usedPercent`, `windowDurationMins` (300 / 10080), `resetsAt` (epoch seconds); shape is documented in the `engine.py` docstring.
 - `usedPercent` in `usage.jsonl` comes from the gate reading taken before the call, not after it.
 - A stale `resetsAt` still waits at least the 2 min margin; after a usage-limit error with no window over the threshold, the window with the highest `usedPercent` is waited on.
+
+Final review fix: a usage-limit error anywhere in a пачка (translator, правка, летописец, shrink) or in a periodic step discards the whole unit; after the wait it is redone from the translator in fresh sessions (`LimitRestart`). Network/5xx retry stays per call.
