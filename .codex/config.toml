@@ -1,0 +1,56 @@
+project_doc_fallback_filenames = ["CLAUDE.md"]
+web_search = "disabled"
+
+[features]
+apps = false
+image_generation = false
+omit_skill_descriptions = true
+view_image = false
+
+[skills.bundled]
+enabled = false
+
+# Keep project skills available and hide skills contributed by client plugins.
+[[skills.config]]
+name = "pages:maintain-space"
+enabled = false
+
+[[skills.config]]
+name = "pages:manage-schedules"
+enabled = false
+
+[[skills.config]]
+name = "pages:organize-space"
+enabled = false
+
+[[skills.config]]
+name = "pages:write-page"
+enabled = false
+
+[[skills.config]]
+name = "plugin-management:plugin-management"
+enabled = false
+
+[[skills.config]]
+name = "sites:sites"
+enabled = false
+
+[[skills.config]]
+name = "sites:sites-remix"
+enabled = false
+
+[[skills.config]]
+name = "visualize:visualize"
+enabled = false
+
+[[skills.config]]
+name = "work-pets:create-pet"
+enabled = false
+
+[[skills.config]]
+name = "work-pets:pets"
+enabled = false
+
+[[skills.config]]
+name = "work-pets:update-pet"
+enabled = false
