@@ -10,9 +10,16 @@ See spec: Checks (soft), user stories 14–19.
 
 **Blocked by:** 03, 04, 06
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The term check can be switched off in config.
-- [ ] Флаги go to `flags.jsonl` (глава, check, `[n]`, excerpt) and stdout, never into the md.
-- [ ] A правка answer that returns paragraphs not asked for, or that fails to parse, is ignored, and the violations become флаги. The run continues.
-- [ ] The правка call is logged in `usage.jsonl` as its own step.
+- [x] The term check can be switched off in config.
+- [x] Флаги go to `flags.jsonl` (глава, check, `[n]`, excerpt) and stdout, never into the md.
+- [x] A правка answer that returns paragraphs not asked for, or that fails to parse, is ignored, and the violations become флаги. The run continues.
+- [x] The правка call is logged in `usage.jsonl` as its own step.
+
+## Answer
+
+- `checks.soft` (pymorphy3, any-parse lemma intersection, ё folded; a multi-word ru must match as a contiguous lemma sequence; the term only has to appear somewhere in the translated глава) returns `term_missing`, `term_obsolete` and `footnotes_many` findings.
+- Config: `term_check` (default true) switches the term check off; with it on, `[steps.pravka]` and its role file are required (a missing file is a startup error). The role file is not created in the repo. The footnote flag is not switchable.
+- `runner._soft_pass`: one правка per глава (`prompt.pravka`: remarks `[n]`, оригинал + translation of affected paragraphs ±1, style.md, glossary), logged as step `pravka` in `usage.jsonl`, behind the limit gate. The answer is applied only if it parses as `[n]` lines, asks for nothing extra and has no CJK; otherwise it is ignored, as is a failed call. After the re-check the remainder goes to `flags.jsonl` and stdout after the commit, never into the md.
+- Tests: `tests/test_soft_checks.py`, `tests/test_pravka.py`.

@@ -30,3 +30,23 @@ def translator(style: str, chapters: list[Chapter], previous: tuple[Chapter, str
     text = "\n".join(c.title + "\n" + "\n".join(c.paragraphs) for c in chapters)
     glossary = termbase.glossary(text) if termbase else ""
     return style.rstrip() + "\n\n" + glossary + (tail(previous) if previous else "") + mirror.render(chapters)
+
+
+NEIGHBOURS = 1
+
+
+def pravka(style: str, termbase: Termbase, chapter: Chapter, parsed: mirror.ParsedChapter,
+           remarks: list[tuple[int, str]]) -> str:
+    """`style.md` and `<glossary>` first, then the remarks `[n] ...` and the оригинал + translation of the
+    paragraphs to fix and their ±NEIGHBOURS neighbours. The answer: only the corrected `[n]` paragraphs."""
+    bad = {n for n, _ in remarks}
+    show = sorted({m for n in bad for m in range(n - NEIGHBOURS, n + NEIGHBOURS + 1)
+                   if 1 <= m <= len(chapter.paragraphs)})
+    ru = dict(parsed.paragraphs)
+    glossary = termbase.glossary("\n".join(chapter.paragraphs[m - 1] for m in show))
+    return (style.rstrip() + "\n\n" + glossary
+            + "<remarks>\n" + "\n".join(f"[{n}] {t}" for n, t in remarks) + "\n</remarks>\n\n"
+            + f'<chapter id="{chapter.global_number:04d}">\n'
+            + "".join(f"<paragraph n=\"{m}\">\n<original>{chapter.paragraphs[m - 1]}</original>\n"
+                      f"<translation>[{m}] {ru.get(m, '')}</translation>\n</paragraph>\n" for m in show)
+            + "</chapter>\n")

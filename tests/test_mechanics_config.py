@@ -22,7 +22,8 @@ def test_orphan_mark_is_removed():
 def write_cfg(tmp_path, role=True, style=True, effort="medium"):
     (tmp_path / "pipeline.toml").write_text(
         f'batch_hanzi = 3000\nstyle = "style.md"\n[steps.translator]\nmodel = "m"\n'
-        f'effort = "{effort}"\nrole_file = "roles/t.md"\n', encoding="utf-8")
+        f'effort = "{effort}"\nrole_file = "roles/t.md"\n'
+        f'[steps.pravka]\nmodel = "m"\neffort = "low"\nrole_file = "roles/t.md"\n', encoding="utf-8")
     (tmp_path / "roles").mkdir(exist_ok=True)
     if role:
         (tmp_path / "roles/t.md").write_text("role")

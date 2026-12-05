@@ -50,6 +50,21 @@ _OPEN = re.compile(r'<chapter id="(\d{4})">$')
 _TITLE = re.compile(r"<title>(.*)</title>$")
 _PARA = re.compile(r"\[(\d+)\][ \t]*(.*)$")
 _NOTE = re.compile(r"\[\^(\d+)\]:[ \t]*(.+)$")
+def parse_paragraphs(text: str) -> dict[int, str]:
+    """A правка answer: only `[n] text` lines (blank lines ignored). Anything else raises ParseError."""
+    out: dict[int, str] = {}
+    for ln in text.strip().splitlines():
+        if not ln.strip():
+            continue
+        p = _PARA.match(ln.strip())
+        if not p or int(p.group(1)) in out or not p.group(2).strip():
+            raise ParseError(f"bad правка line {ln[:60]!r}")
+        out[int(p.group(1))] = p.group(2).strip()
+    if not out:
+        raise ParseError("empty правка answer")
+    return out
+
+
 _BLOCKS = ("notes", "new_terms", "term_objections")
 
 

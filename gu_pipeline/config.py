@@ -2,6 +2,7 @@
 
     batch_hanzi = 3000
     limit_threshold = 80               # percent of either usage window, default 80
+    term_check = true                  # soft term check + правка (default true; needs [steps.pravka])
     style = "style.md"                 # paths are relative to the config file
     [steps.translator]
     model = "..."; effort = "medium"; role_file = "roles/translator.md"
@@ -44,6 +45,7 @@ class Config:
     style: Path
     steps: dict[str, Step]
     limit_threshold: float = 80.0  # percent; a window at or above it pauses the run
+    term_check: bool = False  # soft term check + правка; `load` defaults it to on
 
 
 def load(path: Path | str = "pipeline.toml") -> Config:
@@ -66,4 +68,7 @@ def load(path: Path | str = "pipeline.toml") -> Config:
         raise ConfigError(f"config {path}: missing key {e}") from e
     if not style.is_file():
         raise ConfigError(f"style.md not found: {style}")
-    return Config(batch_hanzi, style, steps, float(raw.get("limit_threshold", 80)))
+    term_check = bool(raw.get("term_check", True))
+    if term_check and "pravka" not in steps:
+        raise ConfigError(f"config {path}: term_check is on but [steps.pravka] is missing")
+    return Config(batch_hanzi, style, steps, float(raw.get("limit_threshold", 80)), term_check)

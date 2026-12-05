@@ -1,6 +1,6 @@
 """Run loop (ticket 02 scope): переводчик -> hard checks -> mechanics -> write files -> commit.
 
-The limit gate waits before each пачка; a usage-limit error redoes the пачка after the reset. Later tickets add soft checks, правка, летописец, merge and periodic steps.
+The limit gate waits before each пачка; a usage-limit error redoes the пачка after the reset. Soft checks, one правка per глава and флаги run before the files are written. Later tickets add летописец, merge and periodic steps.
 Git and the translation files are the only state: the next глава is the first without a file.
 Nothing is written until the whole пачка passed the hard checks, so a stop leaves nothing behind.
 """
@@ -83,24 +83,28 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
             engine.run(inv, usage_path, dry_run=True)
             done += len(batch)
             continue
-        while True:
-            lim = _gate(cfg.limit_threshold, limits, sleep, clock)
-            extra = {"batch": [c.global_number for c in batch], **_used_percent(lim)}
-            res = _call_with_retry(call, inv, usage_path, extra, sleep)
-            if not (res.failure and res.failure.kind == "usage_limit"):
-                break
-            # discard the answer; nothing was written yet. Redo the пачка after the reset.
-            print(f"    usage limit hit mid-пачка, discarded: {res.failure.message[:200]}", flush=True)
-            _wait_after_limit_error(cfg.limit_threshold, limits, sleep, clock)
+        res = _call_step(call, inv, usage_path, {"batch": [c.global_number for c in batch]}, cfg, limits, sleep, clock)
         ledger.step_line("translator", res)
+        step_call = lambda inv, extra: _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock)
         try:
-            _accept(batch, res, root, tb)
+            _accept(batch, res, root, tb, soft=lambda parsed: _soft_pass(cfg, batch, parsed, tb, root, style, step_call))
         except HardStop as e:
             ledger.stop_line(e.reason, e.session_id)
             ledger.record_flags(root / "flags.jsonl", batch, e.flags, e.session_id)
             raise
         done += len(batch)
     return done
+
+
+def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock) -> engine.Result:
+    """One step call behind the limit gate; a usage-limit answer is discarded and the call redone after the reset."""
+    while True:
+        lim = _gate(cfg.limit_threshold, limits, sleep, clock)
+        res = _call_with_retry(call, inv, usage_path, {**extra, **_used_percent(lim)}, sleep)
+        if not (res.failure and res.failure.kind == "usage_limit"):
+            return res
+        print(f"    usage limit hit mid-{inv.step}, discarded: {res.failure.message[:200]}", flush=True)
+        _wait_after_limit_error(cfg.limit_threshold, limits, sleep, clock)
 
 
 RESET_MARGIN = 120.0  # seconds to wait after resetsAt
@@ -204,7 +208,48 @@ def _finding_flag(f: checks.Finding) -> dict:
     return flag(f.check, f.chapter, int(m.group(1)) if m else None, m.group(2) if m else f.detail)
 
 
-def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.Termbase | None = None) -> None:
+def _finding_remark(f: checks.Finding) -> tuple[int, str] | None:
+    m = re.match(r"\[(\d+)\]\s*(.*)", f.detail, re.S)
+    return (int(m.group(1)), f"{f.check}: {m.group(2)}") if m else None
+
+
+def _apply_pravka(res: engine.Result, parsed: mirror.ParsedChapter, asked: set[int]) -> bool:
+    """Substitute the corrected paragraphs. Any failure, unasked paragraph or CJK ignores the whole answer."""
+    if res.failure or not res.text:
+        return False
+    try:
+        fixed = mirror.parse_paragraphs(res.text)
+    except mirror.ParseError:
+        return False
+    if not set(fixed) <= asked or any(checks.CJK.search(t) for t in fixed.values()):
+        return False
+    parsed.paragraphs = [(n, fixed.get(n, t)) for n, t in parsed.paragraphs]
+    return True
+
+
+def _soft_pass(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChapter], tb: termbase.Termbase,
+               root: Path, style: str, step_call) -> list[dict]:
+    """Soft checks, one правка per глава with term violations, re-check. Returns the remaining флаги."""
+    by_id = {c.global_number: c for c in batch}
+    flags: list[dict] = []
+    for p in parsed:
+        ch = by_id[p.id]
+        found = checks.soft(p, ch, tb, terms=cfg.term_check)
+        remarks = [r for r in map(_finding_remark, found) if r]
+        if remarks:
+            step = cfg.steps["pravka"]
+            inv = engine.build_invocation("pravka", step.role_file, step.model, step.effort,
+                                          prompt.pravka(style, tb, ch, p, remarks), cwd=root)
+            res = step_call(inv, {"chapter": ch.global_number})
+            ledger.step_line("pravka", res)
+            if _apply_pravka(res, p, {n for n, _ in remarks}):
+                found = checks.soft(p, ch, tb, terms=cfg.term_check)
+        flags += [_finding_flag(f) for f in found]
+    return flags
+
+
+def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.Termbase | None = None,
+            soft=None) -> None:
     sid = res.session_id
     if res.failure:
         raise HardStop(f"engine {res.failure.kind}: {res.failure.message[:300]}", sid,
@@ -218,6 +263,7 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.T
         raise HardStop("hard checks: " + "; ".join(
             f"{f.check} глава {f.chapter} {f.detail}".strip() for f in found[:10]), sid,
             [_finding_flag(f) for f in found])
+    soft_flags = soft(parsed) if soft else []
     by_id = {p.id: p for p in parsed}
     a, b = batch[0], batch[-1]
     msg = f"translate: volume {a.volume}, glavy {a.number}-{b.number} (#{a.global_number}-{b.global_number})"
@@ -257,3 +303,7 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.T
         shutil.rmtree(tmp, ignore_errors=True)
     for ch in batch:
         ledger.chapter_line(ch, by_id[ch.global_number].title)
+    if soft_flags:  # soft флаги never go into the md
+        ledger.record_flags(root / "flags.jsonl", batch, soft_flags, sid)
+        for fl in soft_flags:
+            ledger.flag_line(fl)

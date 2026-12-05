@@ -43,6 +43,11 @@ def record_flags(path: Path, batch: list[Chapter], flags: list[dict], session_id
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
+def flag_line(fl: dict) -> None:
+    n = "" if fl["n"] is None else f" [{fl['n']}]"
+    print(f"ФЛАГ: глава №{fl['chapter']} {fl['check']}{n} {fl['excerpt'][:120]}")
+
+
 def wait_line(total_seconds: float) -> None:
     minutes = int(total_seconds // 60)
     print(f"{minutes // 60:02d}:{minutes % 60:02d} total_wait_time", flush=True)

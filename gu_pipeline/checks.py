@@ -1,14 +1,16 @@
-"""Hard checks. Return findings, never call the model. A finding must be a real defect."""
+"""Hard and soft checks. Return findings, never call the model. A finding must be a real defect."""
 
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 
 import re
 
 from .corpus import HANZI, Chapter
 from .mirror import ParsedChapter
+from .termbase import CURRENT, OBSOLETE, Termbase
 
 # Chinese characters plus CJK punctuation (U+3000-303F) and fullwidth forms (U+FF00-FFEF).
 CJK = re.compile(HANZI.pattern[:-1] + r"\u3000-\u303f\uff00-\uffef]")
@@ -53,4 +55,65 @@ def hard(parsed: list[ParsedChapter], expected: list[Chapter]) -> list[Finding]:
                 out.append(Finding("paragraph_empty", c.id, f"[{n}]"))
             elif CJK.search(text):  # footnotes (c.notes) are exempt
                 out.append(Finding("cjk_in_paragraph", c.id, f"[{n}] {text[:60]}"))
+    return out
+
+
+MAX_FOOTNOTES = 10
+_WORD = re.compile(r"[\w-]+")
+_MARK = re.compile(r"\[\^\d+\]")
+
+
+@lru_cache(maxsize=None)
+def _analyzer():
+    import pymorphy3
+    return pymorphy3.MorphAnalyzer()
+
+
+@lru_cache(maxsize=None)
+def _lemmas(word: str) -> frozenset[str]:
+    """Every lemma of any parse (ё folded to е): matching on intersection avoids false positives."""
+    return frozenset(p.normal_form.replace("ё", "е") for p in _analyzer().parse(word))
+
+
+def _words(text: str) -> list[str]:
+    return _WORD.findall(_MARK.sub("", text).lower().replace("ё", "е"))
+
+
+def _contains(text_words: list[list[frozenset[str]] | frozenset[str]], term: list[frozenset[str]]) -> bool:
+    k = len(term)
+    return bool(k) and any(all(text_words[i + j] & term[j] for j in range(k))
+                           for i in range(len(text_words) - k + 1))
+
+
+def _lemma_seq(text: str) -> list[frozenset[str]]:
+    return [_lemmas(w) for w in _words(text)]
+
+
+def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = True) -> list[Finding]:
+    """Soft findings of one accepted глава (`detail` is `[n] excerpt`, n = the paragraph to fix).
+
+    - `term_missing`: a current entry's zh/alias occurs in the оригинал but its ru is in no word form
+      anywhere in the translation (lemma sequences; a multi-word ru must appear contiguously, in order);
+    - `term_obsolete`: an `устаревший` ru variant appears in a paragraph;
+    - `footnotes_many`: more than MAX_FOOTNOTES footnotes.
+    """
+    out: list[Finding] = []
+    if len(parsed.notes) > MAX_FOOTNOTES:
+        out.append(Finding("footnotes_many", parsed.id, f"{len(parsed.notes)} footnotes"))
+    if not terms:
+        return out
+    paras = [(n, text, _lemma_seq(text)) for n, text in sorted(parsed.paragraphs)]
+    whole = [w for _, _, seq in paras for w in seq]
+    for e in tb.entries:
+        term = _lemma_seq(e.ru)
+        if e.status == OBSOLETE:
+            for n, text, seq in paras:
+                if _contains(seq, term):
+                    out.append(Finding("term_obsolete", parsed.id, f"[{n}] {e.ru} -> {text[:80]}"))
+                    break
+        elif e.status == CURRENT:
+            keys = [k for k in (e.zh, *e.aliases) if len(k) > 1]
+            at = next((i for i, p in enumerate(original.paragraphs, 1) if any(k in p for k in keys)), None)
+            if at is not None and not _contains(whole, term):
+                out.append(Finding("term_missing", parsed.id, f"[{at}] {e.zh} -> {e.ru}"))
     return out
