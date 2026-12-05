@@ -35,7 +35,7 @@ import json
 import re
 from pathlib import Path
 
-from . import arbiter, checks, engine, ledger, mechanics, mirror, prompt
+from . import arbiter, checks, common, engine, ledger, mechanics, mirror, prompt
 from .common import HardStop, flag, out_path
 from .config import Config
 from .corpus import Chapter
@@ -56,7 +56,7 @@ def report_path(boundary: int) -> str:
 
 
 def missing_boundaries(root: Path, period: int, done_upto: int) -> list[int]:
-    return [b for b in range(period, done_upto + 1, period) if not (root / report_path(b)).exists()]
+    return common.missing_boundaries(root, period, done_upto, report_path)
 
 
 _SEEN = re.compile(r"^Рассмотрено: (\[.*\])$", re.M)
@@ -118,19 +118,7 @@ def collect(chapters: list[Chapter], root: Path, seen: set[tuple[int, str]], upt
 
 
 def _ask(cfg: Config, root: Path, message: str, ids: set[int], step_call, boundary: int):
-    step = cfg.steps["note_reviewer"]
-    inv = engine.build_invocation("note_reviewer", step.role_file, step.model, step.effort, message, cwd=root)
-    err = ""
-    for _ in range(2):
-        res = step_call(inv, {"boundary": boundary})
-        ledger.step_line("note_reviewer", res)
-        if res.failure:
-            raise HardStop(f"note_reviewer engine {res.failure.kind}: {res.failure.message[:300]}", res.session_id)
-        try:
-            return (*parse_answer(res.text, ids), res.session_id)
-        except NotesError as e:
-            err = str(e)
-    raise HardStop(f"note_reviewer: unparseable answer twice ({err})", res.session_id)
+    return common.ask_twice("note_reviewer", cfg, root, message, ids, step_call, boundary, parse_answer, NotesError)
 
 
 def _replace_outside_marks(p: str, old: str, new: str) -> str:
@@ -207,14 +195,10 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
               *(f"Рассмотрено: {json.dumps(list(x), ensure_ascii=False)}" for x in seen),
               f"Примечаний: {len(items)}, оставлено: {kept}", "", "## Решения", "", *(lines or ["- изменений нет"]), "",
               "## Журнал рецензента", "", log, ""]
-    if flags:
-        report += ["## Флаги", "", *(f"- глава №{f['chapter']} {f['check']}: {f['excerpt'][:120]}" for f in flags), ""]
+    report += common.flags_report(flags)
     contents[report_path(boundary)] = "\n".join(report)
     changed = len(contents) - 1
-    arbiter._commit(root, contents, f"note_reviewer: boundary {boundary:04d}, {len(items)} notes, "
-                    f"{changed} chapters changed", sid)
+    common.commit_files(root, contents, f"note_reviewer: boundary {boundary:04d}, {len(items)} notes, "
+                        f"{changed} chapters changed", sid)
     print(f"Рецензент примечаний {boundary:04d}: примечаний {len(items)}, глав изменено {changed}, флагов {len(flags)}")
-    if flags:
-        ledger.record_flags(root / "flags.jsonl", [], flags, sid)
-    for fl in flags:
-        ledger.flag_line(fl)
+    common.emit_flags(root, flags, sid)

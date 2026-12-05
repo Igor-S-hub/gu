@@ -38,11 +38,10 @@ flagged (`retropravka`). The term check then always confirms the old variant is 
 from __future__ import annotations
 
 import re
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import checks, engine, ledger, mechanics, mirror, prompt, termbase
+from . import checks, common, engine, ledger, mechanics, mirror, prompt, termbase
 from .common import QUEUE_FILE, TERMBASE_FILE, HardStop, flag, out_path
 from .config import Config
 from .corpus import Chapter
@@ -71,8 +70,7 @@ def report_path(boundary: int) -> str:
 
 
 def missing_boundaries(root: Path, period: int, done_upto: int) -> list[int]:
-    """Passed boundaries (multiples of `period` up to the last committed глава number) without a report file."""
-    return [b for b in range(period, done_upto + 1, period) if not (root / report_path(b)).exists()]
+    return common.missing_boundaries(root, period, done_upto, report_path)
 
 
 _ANSWER = re.compile(r"\A\s*<decisions>\n(.*?)</decisions>\s*<log>\n(.*?)</log>\s*\Z", re.S)
@@ -140,19 +138,7 @@ def _item(i: int, q: tuple[int, str, str], tb: termbase.Termbase, by_id: dict[in
 
 
 def _ask(cfg: Config, root: Path, message: str, ids: set[int], step_call, boundary: int):
-    step = cfg.steps["arbiter"]
-    inv = engine.build_invocation("arbiter", step.role_file, step.model, step.effort, message, cwd=root)
-    err = ""
-    for _ in range(2):
-        res = step_call(inv, {"boundary": boundary})
-        ledger.step_line("arbiter", res)
-        if res.failure:
-            raise HardStop(f"arbiter engine {res.failure.kind}: {res.failure.message[:300]}", res.session_id)
-        try:
-            return (*parse_answer(res.text, ids), res.session_id)
-        except ArbiterError as e:
-            err = str(e)
-    raise HardStop(f"arbiter: unparseable answer twice ({err})", res.session_id)
+    return common.ask_twice("arbiter", cfg, root, message, ids, step_call, boundary, parse_answer, ArbiterError)
 
 
 def _reject(d: Decision, tb: termbase.Termbase, done: set[str]) -> str | None:
@@ -286,32 +272,8 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
     except termbase.TermbaseError as e:
         raise HardStop(f"termbase: {e}", sid) from e
     report += ["", "## Журнал арбитра", "", log, ""]
-    if flags:
-        report += ["## Флаги", "", *(f"- глава №{f['chapter']} {f['check']}: {f['excerpt'][:120]}" for f in flags), ""]
+    report += common.flags_report(flags)
     contents[report_path(boundary)] = "\n".join(report)
-    _commit(root, contents, f"arbiter: boundary {boundary:04d}, {len(queue)} items, {len(done)} changes", sid)
+    common.commit_files(root, contents, f"arbiter: boundary {boundary:04d}, {len(queue)} items, {len(done)} changes", sid)
     print(f"Арбитр {boundary:04d}: очередь {len(queue)}, изменений {len(done)}, флагов {len(flags)}")
-    if flags:
-        ledger.record_flags(root / "flags.jsonl", [], flags, sid)
-    for fl in flags:
-        ledger.flag_line(fl)
-
-
-def _commit(root: Path, contents: dict[str, str], msg: str, sid: str | None) -> None:
-    """Write all files and commit them together; on any failure restore every file and stage nothing."""
-    saved = {f: (root / f).read_bytes() if (root / f).exists() else None for f in contents}
-    try:
-        for f, text in contents.items():
-            (root / f).parent.mkdir(parents=True, exist_ok=True)
-            (root / f).write_text(text, encoding="utf-8")
-        subprocess.run(["git", "add", "--", *contents], cwd=root, check=True, capture_output=True)
-        subprocess.run(["git", "commit", "-q", "-m", msg, "--", *contents], cwd=root, check=True, capture_output=True)
-    except (subprocess.CalledProcessError, OSError) as e:
-        for f, old in saved.items():
-            if old is None:
-                (root / f).unlink(missing_ok=True)
-            else:
-                (root / f).write_bytes(old)
-        subprocess.run(["git", "reset", "-q", "--", *contents], cwd=root, capture_output=True)
-        detail = e.stderr.decode(errors="replace") if isinstance(e, subprocess.CalledProcessError) else str(e)
-        raise HardStop(f"commit: {detail[:300]}", sid) from e
+    common.emit_flags(root, flags, sid)
