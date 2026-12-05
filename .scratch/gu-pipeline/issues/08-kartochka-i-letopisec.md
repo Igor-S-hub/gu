@@ -11,9 +11,13 @@ The карточка is committed with the пачка. See spec: Card, user stor
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Character rows are selected by longest-match over names and aliases, like `<glossary>`.
-- [ ] An empty or unparseable летописец answer is retried once, then the run stops with nothing committed for the пачка.
-- [ ] The plot limit (start ≈1.5K tokens) is set in the config.
-- [ ] The летописец and the shortening call are logged in `usage.jsonl` as separate steps.
+- [x] Character rows are selected by longest-match over names and aliases, like `<glossary>`.
+- [x] An empty or unparseable летописец answer is retried once, then the run stops with nothing committed for the пачка.
+- [x] The plot limit (start ≈1.5K tokens) is set in the config.
+- [x] The летописец and the shortening call are logged in `usage.jsonl` as separate steps.
+
+## Answer
+
+Implemented in `gu_pipeline/card.py` (card files `card-plot.txt` and `card-characters.txt`, format and the strict летописец answer format in the module docstring), `prompt.py` (translator `<card>`, `chronicler`, `plot_shrink`), `runner.py` (`_chronicle`, committed atomically with the пачка) and `config.py` (`plot_limit_tokens`, default 1500; the карточка is on when `[steps.chronicler]` is set and then needs `[steps.plot_shrink]`). Token estimate: 1 per CJK char, 1 per 3 other chars. Tests: `tests/test_card.py`, `tests/test_chronicler.py`. The role files `roles/chronicler.md` and `roles/plot_shrink.md` are inputs and are not written here.

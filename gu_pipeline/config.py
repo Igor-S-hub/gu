@@ -4,8 +4,12 @@
     limit_threshold = 80               # percent of either usage window, default 80
     term_check = true                  # soft term check + правка (default true; needs [steps.pravka])
     style = "style.md"                 # paths are relative to the config file
+    plot_limit_tokens = 1500           # карточка plot limit, see card.estimate_tokens
     [steps.translator]
     model = "..."; effort = "medium"; role_file = "roles/translator.md"
+
+The карточка is on when `[steps.chronicler]` (летописец) is present; it then needs `[steps.plot_shrink]`
+(the "shorten the plot to N" call) as well.
 
 A missing role file or `style.md` is a startup error (ConfigError).
 """
@@ -46,6 +50,11 @@ class Config:
     steps: dict[str, Step]
     limit_threshold: float = 80.0  # percent; a window at or above it pauses the run
     term_check: bool = True  # soft term check + правка; needs [steps.pravka]
+    plot_limit_tokens: int = 1500  # карточка plot limit in estimated tokens
+
+    @property
+    def card_enabled(self) -> bool:
+        return "chronicler" in self.steps
 
 
 def load(path: Path | str = "pipeline.toml") -> Config:
@@ -71,4 +80,7 @@ def load(path: Path | str = "pipeline.toml") -> Config:
     term_check = bool(raw.get("term_check", True))
     if term_check and "pravka" not in steps:
         raise ConfigError(f"config {path}: term_check is on but [steps.pravka] is missing")
-    return Config(batch_hanzi, style, steps, float(raw.get("limit_threshold", 80)), term_check)
+    if "chronicler" in steps and "plot_shrink" not in steps:
+        raise ConfigError(f"config {path}: [steps.chronicler] is set but [steps.plot_shrink] is missing")
+    return Config(batch_hanzi, style, steps, float(raw.get("limit_threshold", 80)), term_check,
+                  int(raw.get("plot_limit_tokens", 1500)))

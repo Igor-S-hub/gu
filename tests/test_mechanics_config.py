@@ -57,3 +57,27 @@ def test_yo_removed_everywhere_and_orphan_definition_dropped():
     out = mechanics.render_md(1, parsed([(1, "Ёж[^2].")], title="Всё", notes=[(2, "Ещё."), (5, "Сирота.")]))
     assert "ё" not in out.lower() and "Сирота" not in out
     assert out.endswith("[^1]: Еще.\n")
+
+
+def card_cfg(tmp_path, extra="", steps=("chronicler", "plot_shrink")):
+    path = write_cfg(tmp_path)
+    body = "".join(f'[steps.{s}]\nmodel = "m"\neffort = "low"\nrole_file = "roles/t.md"\n' for s in steps)
+    path.write_text(extra + path.read_text(encoding="utf-8") + body, encoding="utf-8")
+    return path
+
+
+def test_plot_limit_defaults_to_1500_and_is_configurable(tmp_path):
+    cfg = config.load(card_cfg(tmp_path))
+    assert cfg.plot_limit_tokens == 1500 and cfg.card_enabled
+    other = tmp_path / "other"
+    other.mkdir()
+    assert config.load(card_cfg(other, extra="plot_limit_tokens = 900\n")).plot_limit_tokens == 900
+
+
+def test_card_is_off_without_a_chronicler_step(tmp_path):
+    assert not config.load(write_cfg(tmp_path)).card_enabled
+
+
+def test_chronicler_without_plot_shrink_step_is_a_config_error(tmp_path):
+    with pytest.raises(config.ConfigError, match="plot_shrink"):
+        config.load(card_cfg(tmp_path, steps=("chronicler",)))

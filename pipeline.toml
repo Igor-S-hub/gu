@@ -2,9 +2,22 @@
 # Paths are relative to this file. The run refuses to start if a role file or style.md is missing.
 batch_hanzi = 3000
 limit_threshold = 80  # percent of the 5-hour or weekly window at which the run waits for the reset
+plot_limit_tokens = 1500  # карточка plot limit (estimated tokens)
 style = "style.md"
 
 [steps.translator]
 model = "gpt-6.2-sol"
 effort = "medium"
 role_file = "roles/translator.md"
+
+# Карточка: on while [steps.chronicler] is present (needs [steps.plot_shrink] too).
+# plot_limit_tokens: cheap estimate, 1 token per CJK char and per 3 other chars (card.estimate_tokens).
+[steps.chronicler]
+model = "gpt-6.2-sol"
+effort = "medium"
+role_file = "roles/chronicler.md"
+
+[steps.plot_shrink]
+model = "gpt-6.2-sol"
+effort = "low"
+role_file = "roles/plot_shrink.md"

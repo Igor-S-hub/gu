@@ -1,6 +1,6 @@
-"""Run loop (ticket 02 scope): переводчик -> hard checks -> mechanics -> write files -> commit.
+"""Run loop: переводчик -> hard checks -> mechanics -> soft checks/правка -> летописец -> write files -> commit.
 
-The limit gate waits before each пачка; a usage-limit error redoes the пачка after the reset. Soft checks, one правка per глава and флаги run before the files are written. Later tickets add летописец, merge and periodic steps.
+The limit gate waits before each пачка; a usage-limit error redoes the пачка after the reset. Soft checks, one правка per глава, the летописец (карточка) and флаги run before the files are written. Later tickets add летописец, merge and periodic steps.
 Git and the translation files are the only state: the next глава is the first without a file.
 Nothing is written until the whole пачка passed the hard checks, so a stop leaves nothing behind.
 """
@@ -14,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import batcher, checks, engine, ledger, mechanics, mirror, prompt, termbase
+from . import batcher, card, checks, engine, ledger, mechanics, mirror, prompt, termbase
 from .config import Config
 from .corpus import Chapter
 
@@ -76,8 +76,9 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
             break
         ledger.batch_line(batch)
         tb = _load_termbase(root)  # re-read every пачка: hand edits are picked up
+        cd = _load_card(cfg, root)
         inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
-                                      prompt.translator(style, batch, _previous(chapters, batch[0], root), tb),
+                                      prompt.translator(style, batch, _previous(chapters, batch[0], root), tb, cd),
                                       cwd=root)
         if dry_run:
             engine.run(inv, usage_path, dry_run=True)
@@ -87,7 +88,8 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         ledger.step_line("translator", res)
         step_call = lambda inv, extra: _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock)
         try:
-            _accept(batch, res, root, tb, soft=lambda parsed: _soft_pass(cfg, batch, parsed, tb, root, style, step_call))
+            _accept(batch, res, root, tb, soft=lambda parsed: _soft_pass(cfg, batch, parsed, tb, root, style, step_call),
+                    chronicle=(lambda parsed: _chronicle(cfg, batch, parsed, cd, root, step_call)) if cd else None)
         except HardStop as e:
             ledger.stop_line(e.reason, e.session_id)
             ledger.record_flags(root / "flags.jsonl", batch, e.flags, e.session_id)
@@ -173,6 +175,55 @@ def _load_termbase(root: Path) -> termbase.Termbase:
         raise HardStop(f"termbase: {e}") from e
 
 
+def _load_card(cfg: Config, root: Path) -> card.Card | None:
+    """The карточка, re-read every пачка; None when the летописец step is not configured."""
+    if not cfg.card_enabled:
+        return None
+    try:
+        return card.Card.load(root)
+    except card.CardError as e:
+        raise HardStop(f"card: {e}") from e
+
+
+def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChapter], cd: card.Card, root: Path,
+               step_call) -> tuple[card.Card, list[dict]]:
+    """The летописец once per пачка (an empty or unparseable answer is retried once, then HardStop), then the
+    plot limit: one "shorten" call, then a флаг if the plot is still too long. Returns the new card and флаги."""
+    rows = cd.find(prompt.original_text(batch))
+    step, extra = cfg.steps["chronicler"], {"batch": [c.global_number for c in batch]}
+    inv = engine.build_invocation("chronicler", step.role_file, step.model, step.effort,
+                                  prompt.chronicler(cd, rows, batch, parsed), cwd=root)
+    new = None
+    for _ in range(2):
+        res = step_call(inv, extra)
+        ledger.step_line("chronicler", res)
+        if res.failure:
+            raise HardStop(f"chronicler engine {res.failure.kind}: {res.failure.message[:300]}", res.session_id)
+        try:
+            new = cd.apply(*card.parse_answer(res.text))
+            break
+        except card.CardError:
+            continue
+    if new is None:
+        raise HardStop("chronicler: empty or unparseable answer twice", res.session_id)
+    flags: list[dict] = []
+    limit = cfg.plot_limit_tokens
+    if card.estimate_tokens(new.plot) > limit:
+        step = cfg.steps["plot_shrink"]
+        inv = engine.build_invocation("plot_shrink", step.role_file, step.model, step.effort,
+                                      prompt.plot_shrink(new.plot, limit), cwd=root)
+        res = step_call(inv, extra)
+        ledger.step_line("plot_shrink", res)
+        if res.failure:
+            raise HardStop(f"plot_shrink engine {res.failure.kind}: {res.failure.message[:300]}", res.session_id)
+        if res.text and res.text.strip():
+            new = card.Card(new.items, res.text.strip())
+        if card.estimate_tokens(new.plot) > limit:
+            flags.append(flag("plot_too_long", batch[0].global_number, None,
+                              f"plot is ~{card.estimate_tokens(new.plot)} tokens, limit {limit}"))
+    return new, flags
+
+
 def _term_updates(batch: list[Chapter], parsed: list[mirror.ParsedChapter], tb: termbase.Termbase,
                   root: Path) -> list[str]:
     """Filter, merge and queue the terms of an accepted пачка; append to the files. Returns changed paths."""
@@ -249,7 +300,7 @@ def _soft_pass(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
 
 
 def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.Termbase | None = None,
-            soft=None) -> None:
+            soft=None, chronicle=None) -> None:
     sid = res.session_id
     if res.failure:
         raise HardStop(f"engine {res.failure.kind}: {res.failure.message[:300]}", sid,
@@ -264,12 +315,16 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.T
             f"{f.check} глава {f.chapter} {f.detail}".strip() for f in found[:10]), sid,
             [_finding_flag(f) for f in found])
     soft_flags = soft(parsed) if soft else []
+    new_card = None
+    if chronicle:
+        new_card, card_flags = chronicle(parsed)
+        soft_flags += card_flags
     by_id = {p.id: p for p in parsed}
     a, b = batch[0], batch[-1]
     msg = f"translate: volume {a.volume}, glavy {a.number}-{b.number} (#{a.global_number}-{b.global_number})"
     tmp = Path(tempfile.mkdtemp(prefix=".pipeline-tmp-", dir=root))
     placed: list[Path] = []
-    saved = {f: (root / f).read_bytes() if (root / f).exists() else None for f in (TERMBASE_FILE, QUEUE_FILE)}
+    saved = {f: (root / f).read_bytes() if (root / f).exists() else None for f in (TERMBASE_FILE, QUEUE_FILE, card.PLOT_FILE, card.CHARACTERS_FILE)}
     try:
         drafts = []
         for ch in batch:
@@ -282,6 +337,10 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, tb: termbase.T
             placed.append(path)
         files = [str(p.relative_to(root)) for p in placed]
         files += _term_updates(batch, parsed, tb or termbase.Termbase(), root)
+        if new_card:
+            (root / card.PLOT_FILE).write_text(new_card.plot_text(), encoding="utf-8")
+            (root / card.CHARACTERS_FILE).write_text(new_card.characters_text(), encoding="utf-8")
+            files += [card.PLOT_FILE, card.CHARACTERS_FILE]
         subprocess.run(["git", "add", "--", *files], cwd=root, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-q", "-m", msg, "--", *files], cwd=root, check=True,
                        capture_output=True)

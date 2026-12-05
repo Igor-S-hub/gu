@@ -6,6 +6,7 @@ Role instructions are not part of the message; they go to `model_instructions_fi
 from __future__ import annotations
 
 from . import mirror
+from .card import Card, Row
 from .corpus import Chapter
 from .mechanics import _MARK
 from .termbase import Termbase
@@ -24,12 +25,36 @@ def tail(previous: tuple[Chapter, str]) -> str:
 
 
 def translator(style: str, chapters: list[Chapter], previous: tuple[Chapter, str] | None = None,
-               termbase: Termbase | None = None) -> str:
-    """`style.md` and `<glossary>` (core, then the terms found in the пачка) first, then the tail of the
-    previous глава (if any), then the глав in mirror form."""
-    text = "\n".join(c.title + "\n" + "\n".join(c.paragraphs) for c in chapters)
+               termbase: Termbase | None = None, card: Card | None = None) -> str:
+    """`style.md` and `<glossary>` (core, then the terms found in the пачка) first, then the `<card>` (plot and
+    the rows of the characters found in the пачка), the tail of the previous глава (if any), then the глав
+    in mirror form."""
+    text = original_text(chapters)
     glossary = termbase.glossary(text) if termbase else ""
-    return style.rstrip() + "\n\n" + glossary + (tail(previous) if previous else "") + mirror.render(chapters)
+    cards = card.block(card.find(text)) if card else ""
+    return (style.rstrip() + "\n\n" + glossary + cards + (tail(previous) if previous else "")
+            + mirror.render(chapters))
+
+
+def original_text(chapters: list[Chapter]) -> str:
+    return "\n".join(c.title + "\n" + "\n".join(c.paragraphs) for c in chapters)
+
+
+def chronicler(card: Card, rows: list[Row], chapters: list[Chapter], parsed: list[mirror.ParsedChapter]) -> str:
+    """`<card>` (the current plot and the found rows) first, then each глава with its оригинал and translation.
+    The answer format is described in `card.py` (`<plot>` and `<characters>`)."""
+    ru = {p.id: dict(p.paragraphs) for p in parsed}
+    out = card.block(rows)
+    for ch in chapters:
+        out += f'<chapter id="{ch.global_number:04d}">\n<original>\n' + ch.title + "\n"
+        out += "\n".join(ch.paragraphs) + "\n</original>\n<translation>\n"
+        out += "\n".join(t for _, t in sorted(ru[ch.global_number].items())) + "\n</translation>\n</chapter>\n"
+    return out
+
+
+def plot_shrink(plot: str, limit: int) -> str:
+    """The plot to shorten. The answer: only the shortened plot text."""
+    return f"Shorten the plot to at most {limit} tokens. Answer with the shortened plot only.\n\n<plot>\n{plot}\n</plot>\n"
 
 
 NEIGHBOURS = 1
