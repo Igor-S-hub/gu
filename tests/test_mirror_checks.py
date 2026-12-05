@@ -65,4 +65,11 @@ def test_cjk_in_paragraph_but_not_in_footnote_and_not_cjk_punctuation():
     assert failures(answer(body="[1] Раз 蛊.\n[2] Два.")) == ["cjk_in_paragraph"]
     ok = answer(body="[1] Раз «слово» — да…\n[2] Два.", extra="<notes>\n[^1]: 蛊 значит гу.\n</notes>\n")
     assert failures(ok) == []
-    assert failures(answer(body="[1] «Раз»、「два」。\n[2] Два.")) == []
+    assert failures(answer(body="[1] «Раз»、「два」。\n[2] Два.")) == ["cjk_in_paragraph"]
+    assert failures(answer(body="[1] Раз，два！\n[2] Два.")) == ["cjk_in_paragraph"]  # fullwidth forms
+    assert failures(answer(body="[1] Раз «слово» — да…\n[2] Два.")) == []
+
+
+def test_cjk_in_title():
+    assert failures(answer(title="Заголовок 蛊")) == ["cjk_in_title"]
+    assert failures(answer(title="Заголовок。")) == ["cjk_in_title"]

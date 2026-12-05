@@ -7,7 +7,9 @@ Nothing is written until the whole пачка passed the hard checks, so a stop 
 
 from __future__ import annotations
 
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from . import batcher, checks, engine, ledger, mechanics, mirror, prompt
@@ -45,6 +47,11 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
     usage_path = Path(usage_path) if usage_path else root / "usage.jsonl"
     step = cfg.steps["translator"]
     style = cfg.style.read_text(encoding="utf-8")
+    if not dry_run:
+        dirty = subprocess.run(["git", "status", "--porcelain", "--", OUT_DIR], cwd=root,
+                               capture_output=True, text=True).stdout.strip()
+        if dirty:
+            raise HardStop(f"uncommitted files under {OUT_DIR}, clean them first:\n{dirty[:500]}")
     done = 0
     for batch in batcher.batches(pending(chapters, root), cfg.batch_hanzi):
         if limit_chapters is not None and done >= limit_chapters:
@@ -82,19 +89,33 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path) -> None:
         raise HardStop("hard checks: " + "; ".join(
             f"{f.check} глава {f.chapter} {f.detail}".strip() for f in found[:10]), sid)
     by_id = {p.id: p for p in parsed}
-    files = []
-    for ch in batch:
-        path = out_path(root, ch)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(mechanics.render_md(ch.number, by_id[ch.global_number]), encoding="utf-8")
-        files.append(str(path.relative_to(root)))
     a, b = batch[0], batch[-1]
     msg = f"translate: volume {a.volume}, glavy {a.number}-{b.number} (#{a.global_number}-{b.global_number})"
+    tmp = Path(tempfile.mkdtemp(prefix=".pipeline-tmp-", dir=root))
+    placed: list[Path] = []
     try:
+        drafts = []
+        for ch in batch:
+            draft = tmp / f"{ch.global_number}.md"
+            draft.write_text(mechanics.render_md(ch.number, by_id[ch.global_number]), encoding="utf-8")
+            drafts.append((draft, out_path(root, ch)))
+        for draft, path in drafts:  # move into place right before the commit
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(draft, path)
+            placed.append(path)
+        files = [str(p.relative_to(root)) for p in placed]
         subprocess.run(["git", "add", "--", *files], cwd=root, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-q", "-m", msg, "--", *files], cwd=root, check=True,
                        capture_output=True)
-    except subprocess.CalledProcessError as e:
-        raise HardStop(f"git: {e.stderr.decode(errors='replace')[:300]}", sid) from e
+    except (subprocess.CalledProcessError, OSError) as e:
+        if placed:
+            subprocess.run(["git", "reset", "-q", "--", *[str(p.relative_to(root)) for p in placed]],
+                           cwd=root, capture_output=True)
+            for p in placed:
+                p.unlink(missing_ok=True)
+        detail = e.stderr.decode(errors="replace") if isinstance(e, subprocess.CalledProcessError) else str(e)
+        raise HardStop(f"commit: {detail[:300]}", sid) from e
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     for ch in batch:
         ledger.chapter_line(ch, by_id[ch.global_number].title)

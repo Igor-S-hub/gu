@@ -93,3 +93,28 @@ def test_engine_failure_is_a_hard_stop(repo):
     with pytest.raises(runner.HardStop, match="boom"):
         runner.run(cfg, chapters(), root, call=call, limit_chapters=1)
     assert commits(root) == ["init"]
+
+
+def test_failed_commit_leaves_no_files_and_nothing_staged(repo):
+    root, cfg = repo
+    hook = root / ".git/hooks/pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    chs = chapters()
+    with pytest.raises(runner.HardStop, match="commit"):
+        runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=2)
+    assert not list((root / "translation").rglob("*.md"))
+    status = subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True).stdout
+    assert "translation" not in status and ".pipeline-tmp" not in status
+    assert commits(root) == ["init"]
+
+
+def test_refuses_to_start_with_uncommitted_translation(repo):
+    root, cfg = repo
+    stray = root / "translation/ru/volume 1/1.md"
+    stray.parent.mkdir(parents=True)
+    stray.write_text("half written")
+    seen = []
+    with pytest.raises(runner.HardStop, match="uncommitted"):
+        runner.run(cfg, chapters(), root, call=fake([], seen), limit_chapters=1)
+    assert seen == []

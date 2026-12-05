@@ -5,8 +5,13 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
+import re
+
 from .corpus import HANZI, Chapter
 from .mirror import ParsedChapter
+
+# Chinese characters plus CJK punctuation (U+3000-303F) and fullwidth forms (U+FF00-FFEF).
+CJK = re.compile(HANZI.pattern[:-1] + r"\u3000-\u303f\uff00-\uffef]")
 
 
 @dataclass(frozen=True)
@@ -32,6 +37,8 @@ def hard(parsed: list[ParsedChapter], expected: list[Chapter]) -> list[Finding]:
         ref = want.get(c.id)
         if ref is None or got[c.id] > 1:
             continue
+        if CJK.search(c.title):
+            out.append(Finding("cjk_in_title", c.id, c.title[:60]))
         counts = Counter(n for n, _ in c.paragraphs)
         for n in range(1, len(ref.paragraphs) + 1):
             if counts[n] == 0:
@@ -44,6 +51,6 @@ def hard(parsed: list[ParsedChapter], expected: list[Chapter]) -> list[Finding]:
         for n, text in c.paragraphs:
             if not text.strip():
                 out.append(Finding("paragraph_empty", c.id, f"[{n}]"))
-            elif HANZI.search(text):  # footnotes (c.notes) are exempt
+            elif CJK.search(text):  # footnotes (c.notes) are exempt
                 out.append(Finding("cjk_in_paragraph", c.id, f"[{n}] {text[:60]}"))
     return out

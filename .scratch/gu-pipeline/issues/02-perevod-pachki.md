@@ -19,7 +19,7 @@ See spec: Corpus, Batcher, Mirror, Prompt builder, Checks (hard), Run loop.
 - [x] Hard checks: the answer parses, all глав are present, each `[n]` occurs exactly once and is non-empty, and no paragraph contains CJK characters (footnotes are exempt). Any hard failure stops the run and leaves nothing committed for that пачка.
 - [x] Each accepted глава is written under `translation/ru/volume N/<n>.md` with the title set by the script and `[n]` removed. One commit per пачка.
 - [x] Stdout shows пачка and глава lines without indent and steps indented by 4 spaces, with time, tokens and `session_id`.
-- [x] A real run translates the first пачка of volume 1.
+- [ ] Smoke run with stub role/style, not the repo config, translated the first пачка of volume 1 (done; the box stays open until a run with the real role file and `style.md`).
 
 ## Answer
 
@@ -29,4 +29,5 @@ Code in `gu_pipeline/`: `config.py` (TOML loader), `corpus.py`, `batcher.py`, `m
 - `## Глава N.` uses the local number in the volume (the file name). Hanzi count is title plus paragraphs.
 - Any engine failure (including network/usage limit) is a hard stop for now; retry and waiting belong to tickets 04/05. A stop prints the reason and `session_id` and appends to `failures.jsonl`. `usage.jsonl` and `failures.jsonl` are written to the repo root and not committed.
 - `--limit-chapters N` stops after at least N глав (whole пачки). `--dry-run` prints the invocations.
-- Real run: a throwaway repo outside this one, config and a minimal role/style in `/tmp`, model `gpt-6.2-sol`, effort low, `batch_hanzi=3000`. The first пачка of volume 1 is глава 1 alone (2624 hanzi; глава 2 would exceed 3000). It took 77 s, 8723 input tokens, 3551 output; hard checks passed and one commit was made there. Nothing from that run is in this repo. The quality of the translation was not reviewed.
+- Smoke run: a throwaway repo outside this one, config and a minimal role/style in `/tmp`, model `gpt-6.2-sol`, effort low, `batch_hanzi=3000`. The first пачка of volume 1 is глава 1 alone (2624 hanzi; глава 2 would exceed 3000). It took 77 s, 8723 input tokens, 3551 output; hard checks passed and one commit was made there. Nothing from that run is in this repo. The quality of the translation was not reviewed.
+- Review fixes: files are drafted in a temp dir and moved into place right before the commit; a failed commit deletes them and unstages them; `run` refuses to start when `translation/ru` has uncommitted files. The CJK check now also covers CJK punctuation (U+3000-303F) and fullwidth forms (U+FF00-FFEF), in paragraphs and in `<title>` (footnotes exempt).
