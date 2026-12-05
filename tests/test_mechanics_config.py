@@ -19,9 +19,9 @@ def test_orphan_mark_is_removed():
     assert "[^" not in mechanics.render_md(1, parsed([(1, "Текст[^4].")]))
 
 
-def write_cfg(tmp_path, role=True, style=True, effort="medium"):
+def write_cfg(tmp_path, role=True, style=True, effort="medium", optouts="card = false\narbiter = false\n"):
     (tmp_path / "pipeline.toml").write_text(
-        f'batch_hanzi = 3000\nstyle = "style.md"\n[steps.translator]\nmodel = "m"\n'
+        f'batch_hanzi = 3000\nstyle = "style.md"\n{optouts}[steps.translator]\nmodel = "m"\n'
         f'effort = "{effort}"\nrole_file = "roles/t.md"\n'
         f'[steps.pravka]\nmodel = "m"\neffort = "low"\nrole_file = "roles/t.md"\n', encoding="utf-8")
     (tmp_path / "roles").mkdir(exist_ok=True)
@@ -60,7 +60,9 @@ def test_yo_removed_everywhere_and_orphan_definition_dropped():
 
 
 def card_cfg(tmp_path, extra="", steps=("chronicler", "plot_shrink")):
-    path = write_cfg(tmp_path)
+    """A config with the given optional steps; the карточка/арбитр opt-outs are set for the steps left out."""
+    optouts = ("" if "chronicler" in steps else "card = false\n") + ("" if "arbiter" in steps else "arbiter = false\n")
+    path = write_cfg(tmp_path, optouts=optouts)
     body = "".join(f'[steps.{s}]\nmodel = "m"\neffort = "low"\nrole_file = "roles/t.md"\n' for s in steps)
     path.write_text(extra + path.read_text(encoding="utf-8") + body, encoding="utf-8")
     return path
@@ -74,8 +76,17 @@ def test_plot_limit_defaults_to_1500_and_is_configurable(tmp_path):
     assert config.load(card_cfg(other, extra="plot_limit_tokens = 900\n")).plot_limit_tokens == 900
 
 
-def test_card_is_off_without_a_chronicler_step(tmp_path):
+def test_card_is_off_only_with_an_explicit_opt_out(tmp_path):
     assert not config.load(write_cfg(tmp_path)).card_enabled
+
+
+def test_missing_chronicler_or_arbiter_is_a_startup_error_unless_opted_out(tmp_path):
+    with pytest.raises(config.ConfigError, match="chronicler"):
+        config.load(write_cfg(tmp_path, optouts="arbiter = false\n"))
+    other = tmp_path / "o"
+    other.mkdir()
+    with pytest.raises(config.ConfigError, match="arbiter"):
+        config.load(write_cfg(other, optouts="card = false\n"))
 
 
 def test_chronicler_without_plot_shrink_step_is_a_config_error(tmp_path):

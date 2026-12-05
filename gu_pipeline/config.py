@@ -10,11 +10,13 @@
 
     arbiter_period = 50                # арбитр/ретроправка every N глав (global number), default 50
 
-The арбитр is on when `[steps.arbiter]` is present; it then needs `[steps.retropravka]` (the fix call).
-The рецензент примечаний is on when `[steps.note_reviewer]` is present (and `note_review = false` is not set);
-it runs on the same period boundary as the арбитр, after it (see notes.py).
-The карточка is on when `[steps.chronicler]` (летописец) is present; it then needs `[steps.plot_shrink]`
-(the "shorten the plot to N" call) as well.
+Only the term check (`term_check`) and the рецензент примечаний (`note_review`) are plain toggles.
+The карточка and the арбитр are mandatory: a missing `[steps.chronicler]` / `[steps.arbiter]` is a startup
+error unless `card = false` / `arbiter = false` is set explicitly.
+The арбитр needs `[steps.retropravka]` (the fix call). The рецензент примечаний is on when
+`[steps.note_reviewer]` is present (and `note_review = false` is not set); it runs on the same period boundary
+as the арбитр, after it (see notes.py).
+The карточка needs `[steps.plot_shrink]` (the "shorten the plot to N" call) as well.
 
 A missing role file or `style.md` is a startup error (ConfigError).
 """
@@ -95,6 +97,12 @@ def load(path: Path | str = "pipeline.toml") -> Config:
     term_check = bool(raw.get("term_check", True))
     if term_check and "pravka" not in steps:
         raise ConfigError(f"config {path}: term_check is on but [steps.pravka] is missing")
+    for toggle, step_name, what in (("card", "chronicler", "the карточка"), ("arbiter", "arbiter", "the арбитр")):
+        if not raw.get(toggle, True):  # explicit opt-out: the step is dropped even when configured
+            steps.pop(step_name, None)
+        elif step_name not in steps:
+            raise ConfigError(f"config {path}: [steps.{step_name}] is missing; {what} is mandatory "
+                              f"(set `{toggle} = false` to switch it off)")
     if "chronicler" in steps and "plot_shrink" not in steps:
         raise ConfigError(f"config {path}: [steps.chronicler] is set but [steps.plot_shrink] is missing")
     if "arbiter" in steps and "retropravka" not in steps:

@@ -5,13 +5,15 @@ limit_threshold = 80  # percent of the 5-hour or weekly window at which the run 
 plot_limit_tokens = 1500  # карточка plot limit (estimated tokens)
 arbiter_period = 50  # the арбитр runs at the first пачка boundary reaching each multiple of this глава number
 style = "style.md"
+note_review = true  # рецензент примечаний at the арбитр boundary (needs [steps.note_reviewer])
 
 [steps.translator]
 model = "gpt-6.2-sol"
 effort = "medium"
 role_file = "roles/translator.md"
 
-# Карточка: on while [steps.chronicler] is present (needs [steps.plot_shrink] too).
+# Карточка: mandatory ([steps.chronicler] missing is a config error unless `card = false` is set at the top).
+# Needs [steps.plot_shrink] too.
 # plot_limit_tokens: cheap estimate, 1 token per CJK char and per 3 other chars (card.estimate_tokens).
 [steps.chronicler]
 model = "gpt-6.2-sol"
@@ -29,7 +31,8 @@ model = "gpt-6.2-sol"
 effort = "low"
 role_file = "roles/pravka.md"
 
-# Арбитр and ретроправка: on while [steps.arbiter] is present (needs [steps.retropravka] too).
+# Арбитр and ретроправка: mandatory ([steps.arbiter] missing is a config error unless `arbiter = false` is set at the top).
+# Needs [steps.retropravka] too.
 # arbiter_period (top of the file, default 50): the арбитр runs at the first пачка boundary reaching each multiple.
 [steps.arbiter]
 model = "gpt-6.2-sol"
@@ -40,3 +43,9 @@ role_file = "roles/arbiter.md"
 model = "gpt-6.2-sol"
 effort = "low"
 role_file = "roles/retropravka.md"
+
+# Рецензент примечаний: runs after the арбитр on the same boundary; off with `note_review = false`.
+[steps.note_reviewer]
+model = "gpt-6.2-sol"
+effort = "medium"
+role_file = "roles/note_reviewer.md"

@@ -151,7 +151,7 @@ def write_cfg(tmp_path, extra="", pravka=True):
     steps = '[steps.translator]\nmodel="m"\neffort="low"\nrole_file="t.md"\n'
     if pravka:
         steps += '[steps.pravka]\nmodel="m"\neffort="low"\nrole_file="p.md"\n'
-    (tmp_path / "pipeline.toml").write_text(f'batch_hanzi=100\nstyle="style.md"\n{extra}\n{steps}')
+    (tmp_path / "pipeline.toml").write_text(f'batch_hanzi=100\nstyle="style.md"\ncard=false\narbiter=false\n{extra}\n{steps}')
     return tmp_path / "pipeline.toml"
 
 
