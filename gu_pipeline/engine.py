@@ -1,45 +1,3 @@
-"""Engine: the only module that talks to Codex: `codex exec` and `codex app-server` (codex-cli 0.174.0).
-
-Builds a stripped-down invocation (read-only sandbox, features off, no environment
-context, no project docs, no memories, no web search; role via `model_instructions_file`),
-runs it with the message on stdin, parses `--json`, classifies failures and appends one
-record per call to `usage.jsonl`. It never retries: the caller decides.
-
-Observed `--json` event stream (one JSON object per stdout line):
-
-    {"type":"thread.started","thread_id":"<uuid>"}                  -> session_id
-    {"type":"item.completed","item":{"type":"error","message":..}}  -> non-fatal warning
-    {"type":"turn.started"}
-    {"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"..."}}  -> answer
-    {"type":"turn.completed","usage":{"input_tokens":N,"cached_input_tokens":N,
-        "cache_write_input_tokens":N,"output_tokens":N,"reasoning_output_tokens":N}}
-    {"type":"error","message":..} + {"type":"turn.failed","error":{"message":..}}  -> failure
-
-Limit read (`codex app-server`, JSON-RPC lines on stdio, verified read-only against the real server):
-
-    -> {"id":1,"method":"initialize","params":{"clientInfo":{"name":..,"title":..,"version":..}}}
-    -> {"method":"initialized"}
-    -> {"id":2,"method":"account/rateLimits/read"}
-    <- {"id":2,"result":{"rateLimits":{"primary":{"usedPercent":2,"windowDurationMins":300,
-        "resetsAt":1796528152},"secondary":{"usedPercent":0,"windowDurationMins":10080,
-        "resetsAt":1796988206},"credits":{..},"planType":"plus",..},"rateLimitResetCredits":{..},..}}
-
-Observed 2026-12-05 (one read-only call, real server, plan plus): the response above with
-primary 2% / 300 min and secondary 0% / 10080 min.
-`resetsAt` is epoch seconds. Only `account/rateLimits/read` is ever sent: the reset-credit
-data in the response is ignored and no method that could spend a credit is ever called.
-
-Findings (CLI 0.174.0, ChatGPT account):
-- `--strict-config` is adopted: unknown config keys fail the call, auth and the project
-  `.codex/config.toml` keep working.
-- `--ignore-user-config` is NOT adopted: it dropped the global config (input grew to ~16K
-  tokens and more tools appeared); the explicit overrides below are used instead.
-- Several `--disable` names from the spec are stale in this version (shell, apply_patch,
-  browser, skill_search); the real names are used. Even so, `exec`, `wait`,
-  `request_user_input*` and the `collaboration.*` tools stay exposed: no known switch removes
-  them. The "no tools" test is therefore an expected failure (xfail).
-"""
-
 from __future__ import annotations
 
 import json
@@ -53,6 +11,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import check_effort
+
+# Observed on codex-cli 0.174.0. `codex exec --json` prints one event per line: `thread.started` (thread_id =
+# session_id), `item.completed` with an `agent_message` (the answer), `turn.completed` with `usage`, and `error` +
+# `turn.failed` on failure. Limits come from `codex app-server` (JSON-RPC on stdio): initialize, initialized, then
+# `account/rateLimits/read`, whose `result.rateLimits.primary/secondary` hold usedPercent, windowDurationMins and
+# resetsAt (epoch seconds).
+# `--strict-config` is used: typos in overrides fail the call. `--ignore-user-config` is not: it drops the global
+# config, the input grows to ~16K tokens and more tools appear. `exec`, `wait`, `request_user_input*` and
+# `collaboration.*` stay exposed: no known switch removes them, so the "no tools" test is an xfail.
 
 DISABLED_FEATURES = [
     "shell_tool", "unified_exec", "apply_patch_freeform", "browser_use", "browser_use_external",
@@ -108,7 +75,6 @@ class Result:
 
 
 def shared_overrides(role_file: Path, effort: str) -> list[str]:
-    """`-c`/`--disable` flags accepted by both `codex exec` and `codex debug prompt-input`."""
     args: list[str] = []
     for c in [f"model_reasoning_effort={check_effort(effort)}",
               f"model_instructions_file={Path(role_file).resolve()}", *CONFIG_OVERRIDES]:
@@ -126,7 +92,6 @@ def build_invocation(step: str, role_file: Path, model: str, effort: str, messag
 
 
 def prompt_input_argv(inv: Invocation) -> list[str]:
-    """Render the same invocation with `codex debug prompt-input` (free, no model call)."""
     shared: list[str] = []
     for i, a in enumerate(inv.argv):
         if a in ("-c", "--disable"):
@@ -135,7 +100,6 @@ def prompt_input_argv(inv: Invocation) -> list[str]:
 
 
 def parse_events(stdout: str) -> tuple[str | None, str | None, Tokens, str | None]:
-    """Return (answer text, session_id, tokens, error message) from the `--json` stream."""
     text = session_id = error = None
     tokens = Tokens()
     for line in stdout.splitlines():
@@ -197,7 +161,6 @@ class LimitReadError(Exception):
 
 
 def parse_rate_limits(response: dict) -> Limits:
-    """Parse the `account/rateLimits/read` response (the JSON-RPC message with `result`)."""
     try:
         rl = response["result"]["rateLimits"]
         wins = [Window(rl[k]["usedPercent"], rl[k]["windowDurationMins"], rl[k]["resetsAt"])
@@ -207,8 +170,9 @@ def parse_rate_limits(response: dict) -> Limits:
     return Limits(*wins)
 
 
+# Only `account/rateLimits/read` is ever sent: the reset-credit data is ignored and nothing that could spend a
+# credit is called.
 def read_limits(timeout: float = 60) -> Limits:
-    """Read both usage windows through `codex app-server`. Read only; never touches credits."""
     msgs = [{"id": 1, "method": "initialize",
              "params": {"clientInfo": {"name": "gu_pipeline", "title": "gu_pipeline", "version": "0"}}},
             {"method": "initialized"},
@@ -259,9 +223,9 @@ def append_usage(path: Path, inv: Invocation, res: Result, extra: dict | None = 
 DEFAULT_TIMEOUT = 3600  # seconds; a hung call counts as a network failure
 
 
+# Failures are returned in `Result.failure`, never retried: the caller decides.
 def run(inv: Invocation, usage_path: Path | str = "usage.jsonl", dry_run: bool = False,
         extra: dict | None = None, timeout: float | None = DEFAULT_TIMEOUT) -> Result | None:
-    """Run one call. Failures are returned in `Result.failure`, never retried or raised."""
     if dry_run:
         print(shlex.join(inv.argv) + "  <<< " + repr(inv.stdin[:80]))
         return None

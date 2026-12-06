@@ -1,9 +1,3 @@
-"""Codex invocation contract (spec: Testing Decisions).
-
-The rendered-input tests call `codex debug prompt-input`: no model call, no tokens.
-They are skipped when no `codex` binary is available.
-"""
-
 import json
 import shutil
 import subprocess

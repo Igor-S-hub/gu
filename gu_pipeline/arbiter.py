@@ -1,40 +1,3 @@
-"""Арбитр and ретроправка: the periodic step. Both calls only return results; the script edits files.
-
-Boundary rule (Progress, no state file): with period P the boundaries are P, 2P, 3P, ... A boundary is
-passed when the last committed глава number reaches it. The run happens at the first пачка boundary where
-that holds, so a пачка that skips the exact multiple still triggers it. `arbiter/NNNN.md` (NNNN = the multiple,
-zero-padded to 4 digits) is the proof the run happened; a passed boundary without that file is a missed run and
-is caught up first on resume (see `missing_boundaries`). An empty queue still writes the file, without a call.
-
-The queue (`arbiter-queue.txt`, see termbase.py) is handed to the арбитр whole, item by item numbered from 1,
-each with excerpts the script pulls (the paragraphs of the item's глава that contain its zh: оригинал and
-translation). The queue is emptied by the run; an item without a decision keeps the fixed variant.
-
-Арбитр answer (strict; anything else is unparseable, retried once, then the run stops with the queue intact):
-
-    <decisions>
-    1 | keep
-    2 | change | zh | new ru
-    </decisions>
-    <log>
-    free Russian text: what was decided and why (goes into arbiter/NNNN.md)
-    </log>
-
-Each id is an item number, at most once; the `<decisions>` block may be empty; `<log>` must not be empty;
-nothing but whitespace outside the two blocks. A `change` for a zh that has no current termbase entry, a new
-ru that is empty, contains `|`, equals the current one or is taken by another current entry, or a second
-change of the same zh in one run, is rejected with a note in the report and nothing changes.
-
-An applied `change`: the old entry becomes `устаревший`, a new current entry is added (termbase.supersede),
-every translated глава whose оригинал contains the zh (or an alias) gets one ретроправка call. It sees the
-paragraphs with the term (plus neighbours as context) and returns only the corrected `[n]` paragraphs among
-those with the term (as for the правка); an answer that fails, touches other paragraphs, brings CJK or
-changes the footnote marks is ignored whole and flagged (`retropravka`). A corrected paragraph may only drop
-sentences that contain the old variant (any word form); otherwise that paragraph's change is rejected and
-flagged (`retropravka`). The term check then always confirms the old variant is gone; leftovers become флаги (`term_obsolete`). Everything applied
-(report, termbase, queue, глав) is one commit.
-"""
-
 from __future__ import annotations
 
 import re
@@ -77,7 +40,6 @@ _ANSWER = re.compile(r"\A\s*<decisions>\n(.*?)</decisions>\s*<log>\n(.*?)</log>\
 
 
 def parse_answer(text: str | None, ids: set[int]) -> tuple[list[Decision], str]:
-    """The strict арбитр answer (format in the module docstring). Raises ArbiterError."""
     m = _ANSWER.match(text or "")
     if not m or not m.group(2).strip():
         raise ArbiterError("answer is not in <decisions>/<log> form or the log is empty")
@@ -98,7 +60,6 @@ def parse_answer(text: str | None, ids: set[int]) -> tuple[list[Decision], str]:
 
 
 def split_translation(text: str) -> tuple[str, list[str], list[str]]:
-    """A committed translation md: (heading, body paragraphs, footnote definitions)."""
     blocks = text.strip().split("\n\n")
     return (blocks[0], [b for b in blocks[1:] if not _FOOTNOTE_DEF.match(b)],
             [b for b in blocks[1:] if _FOOTNOTE_DEF.match(b)])
@@ -120,7 +81,6 @@ def _zh(text: str, tb: termbase.Termbase) -> str | None:
 
 
 def _keys(tb: termbase.Termbase, zh: str) -> list[str]:
-    """zh plus the aliases of its entries (no single-character keys): what finds the term in the оригинал."""
     return [k for k in dict.fromkeys([zh, *(a for e in tb.entries if e.zh == zh for a in e.aliases)]) if len(k) > 1]
 
 
@@ -154,8 +114,8 @@ def _reject(d: Decision, tb: termbase.Termbase, done: set[str]) -> str | None:
     return None
 
 
+# Any doubt about the answer ignores it whole.
 def _fixed_paragraphs(res: engine.Result, asked: set[int], body: list[str]) -> dict[int, str] | None:
-    """The corrected paragraphs, or None when the answer is unusable (any doubt ignores the whole answer)."""
     if res.failure or not res.text:
         return None
     try:
@@ -177,7 +137,6 @@ def _sentences(paragraph: str) -> list[str]:
 
 
 def _only_term_sentences(before: str, after: str, old_ru: str) -> bool:
-    """True when every sentence that disappeared from the paragraph contains the old variant (any word form)."""
     kept = set(_sentences(after))
     term = checks._lemma_seq(old_ru)
     return all(checks._contains(checks._lemma_seq(s), term) for s in _sentences(before) if s not in kept)
@@ -186,7 +145,6 @@ def _only_term_sentences(before: str, after: str, old_ru: str) -> bool:
 def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termbase, old: termbase.Entry,
            new: termbase.Entry, style: str, step_call, contents: dict[str, str], boundary: int,
            ) -> tuple[list[dict], list[str]]:
-    """One ретроправка call per translated глава with the term in its оригинал. Updates `contents` (path -> text)."""
     step = cfg.steps["retropravka"]
     keys = _keys(tb, new.zh)
     flags: list[dict] = []
@@ -225,13 +183,12 @@ def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termba
         parsed = mirror.ParsedChapter(ch.global_number, "", list(enumerate(body, 1)))
         for f in checks.soft(parsed, ch, tb, terms=True):
             m = re.match(r"\[(\d+)\]\s*(.*)", f.detail, re.S)
-            if f.check == "term_obsolete" and m and f"{old.ru} ->" in m.group(2):
+            if f.check == "term_obsolete" and m and m.group(2).startswith(f"{old.ru} →"):
                 flags.append(flag("term_obsolete", ch.global_number, int(m.group(1)), m.group(2)))
     return flags, lines
 
 
 def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int, step_call, style: str) -> None:
-    """One арбитр run for `boundary`: ask, apply the results, write `arbiter/NNNN.md`, commit. Raises HardStop."""
     try:
         tb = termbase.Termbase.load(root / TERMBASE_FILE)
         queue = termbase.read_queue(root / QUEUE_FILE)

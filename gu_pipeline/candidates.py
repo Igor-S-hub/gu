@@ -1,12 +1,4 @@
-"""Seed ranking: rank term candidates over the whole оригинал (port of research/term_candidates.py).
-
-Pipeline: n-gram counts over Han runs -> min frequency -> edge stop-chars -> accessor variety and
-branching entropy on both sides -> inner stop-chars -> jieba dictionary vs general vocabulary ->
-nested-term suppression (C-value style: a candidate mostly covered by longer candidates is dropped)
--> ranking. The output is a plain text file for the agent composing the затравка.
-Needs the optional dependency `jieba` (pip install .[seed]) only for the general-vocabulary contrast.
-"""
-
+# Port of research/term_candidates.py (branch research/termbaza-praktiki).
 from __future__ import annotations
 
 import math
@@ -43,7 +35,6 @@ def _runs(chapters: list[Chapter]) -> list[str]:
 
 
 def _count(runs: list[str], maxlen: int, floor: int) -> Counter:
-    """n-gram counts; a longer gram is counted only if its prefix is frequent (apriori pruning)."""
     cnt: Counter = Counter()
     for r in runs:
         for i in range(len(r) - 1):
@@ -76,7 +67,6 @@ def _general_freq() -> dict[str, int]:
 def rank(chapters: list[Chapter], *, min_freq: int = 5, suffix_min_freq: int = 3, maxlen: int = 6,
          min_av: int = 3, min_ent: float = 1.0, gen_max: int = 50, general: dict[str, int] | None = None,
          samples: int = 3) -> tuple[list[Candidate], Counter]:
-    """Return surviving candidates (best first) and per-stage survivor counts."""
     runs = _runs(chapters)
     cnt = _count(runs, maxlen, min(min_freq, suffix_min_freq))
     stage: Counter = Counter()

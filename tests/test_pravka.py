@@ -1,5 +1,3 @@
-"""Soft checks + правка in the run loop, with a fake Engine."""
-
 import json
 import subprocess
 

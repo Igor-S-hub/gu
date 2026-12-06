@@ -1,5 +1,3 @@
-"""Run loop with a fake Engine call: no codex, no tokens, a throwaway git repo."""
-
 import subprocess
 
 import pytest

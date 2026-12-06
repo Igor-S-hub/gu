@@ -1,20 +1,3 @@
-"""Mirror: the single contract with the model. Renders the input, parses the answer.
-
-Skeleton (same in both directions; the answer may add the optional blocks):
-
-    <chapter id="0001">
-    <title>...</title>
-    [1] paragraph
-    [2] paragraph
-    <notes>            optional: lines `[^k]: text`
-    <new_terms>        optional: lines `zh — ru — type — note`
-    <term_objections>  optional: non-empty lines
-    </chapter>
-
-Parsing never guesses: anything not exact raises ParseError (a hard failure).
-Duplicate/missing/empty paragraphs are NOT parse errors; they are kept as-is for the checks.
-"""
-
 from __future__ import annotations
 
 import re
@@ -33,8 +16,12 @@ class ParsedChapter:
     title: str
     paragraphs: list[tuple[int, str]]
     notes: list[tuple[int, str]] = field(default_factory=list)
-    new_terms: list[str] = field(default_factory=list)
-    term_objections: list[str] = field(default_factory=list)
+    new_terms: list[tuple[str, str, str, str]] = field(default_factory=list)  # zh, ru, type, note
+    aliases: list[tuple[str, str]] = field(default_factory=list)  # alias, zh of the entry
+    term_objections: list[tuple[str, str, str]] = field(default_factory=list)  # zh, proposed ru, rationale
+    # malformed lines of the optional blocks: (check, line). They are dropped and become флаги instead of
+    # stopping the run, because losing the whole пачка over a side channel costs more than the line is worth.
+    bad: list[tuple[str, str]] = field(default_factory=list)
 
 
 def render(chapters: list[Chapter]) -> str:
@@ -50,8 +37,12 @@ _OPEN = re.compile(r'<chapter id="(\d{4})">$')
 _TITLE = re.compile(r"<title>(.*)</title>$")
 _PARA = re.compile(r"\[(\d+)\][ \t]*(.*)$")
 _NOTE = re.compile(r"\[\^(\d+)\]:[ \t]*(.+)$")
+_MARK = re.compile(r"\[\^\d+\]")
+_DASH = " — "
+_ALIAS = "алиас: "
+
+
 def parse_paragraphs(text: str) -> dict[int, str]:
-    """A правка answer: only `[n] text` lines (blank lines ignored). Anything else raises ParseError."""
     out: dict[int, str] = {}
     for ln in text.strip().splitlines():
         if not ln.strip():
@@ -66,6 +57,38 @@ def parse_paragraphs(text: str) -> dict[int, str]:
 
 
 _BLOCKS = ("notes", "new_terms", "term_objections")
+
+
+def _term_line(ch: ParsedChapter, ln: str) -> None:
+    f = [x.strip() for x in ln.split(_DASH, 3)]  # the note may itself contain dashes
+    if ln.endswith("—") or "|" in ln:  # "|" separates termbase fields
+        ch.bad.append(("bad_term_line", ln))
+    elif len(f) >= 2 and f[1].startswith(_ALIAS):
+        alias, zh = f[0], f[1][len(_ALIAS):].strip()
+        if len(f) == 2 and alias and zh and "," not in alias + zh:  # "," separates termbase aliases
+            ch.aliases.append((alias, zh))
+        else:
+            ch.bad.append(("bad_term_line", ln))
+    elif len(f) in (3, 4) and all(f):
+        ch.new_terms.append((f[0], f[1], f[2], f[3] if len(f) == 4 else ""))
+    else:
+        ch.bad.append(("bad_term_line", ln))
+
+
+def _objection_line(ch: ParsedChapter, ln: str) -> None:
+    f = [x.strip() for x in ln.split(_DASH, 2)]
+    if len(f) == 3 and all(f):
+        ch.term_objections.append((f[0], f[1], f[2]))
+    else:
+        ch.bad.append(("bad_objection_line", ln))
+
+
+def _note_line(ch: ParsedChapter, ln: str) -> None:
+    n = _NOTE.match(ln)
+    if n and all(k != int(n.group(1)) for k, _ in ch.notes):
+        ch.notes.append((int(n.group(1)), n.group(2).strip()))
+    else:
+        ch.bad.append(("bad_note", ln))
 
 
 def parse(text: str) -> list[ParsedChapter]:
@@ -84,9 +107,12 @@ def parse(text: str) -> list[ParsedChapter]:
         while i < len(lines) and not lines[i].strip():
             i += 1
         t = _TITLE.match(lines[i]) if i < len(lines) else None
-        if not t or not t.group(1).strip():
+        title = _MARK.sub("", t.group(1)).strip() if t else ""
+        if not title:
             raise ParseError(f"chapter {cid}: missing or empty <title>")
-        ch = ParsedChapter(int(cid), t.group(1).strip(), [])
+        ch = ParsedChapter(int(cid), title, [])
+        if title != t.group(1).strip():
+            ch.bad.append(("bad_note", f"footnote mark in <title>: {t.group(1).strip()}"))
         i += 1
         seen: list[str] = []
         block: str | None = None
@@ -113,14 +139,11 @@ def parse(text: str) -> list[ParsedChapter]:
             if ln == f"</{block}>":
                 block = None
             elif block == "notes":
-                n = _NOTE.match(ln)
-                if not n:
-                    raise ParseError(f"chapter {cid}: bad footnote line {ln[:60]!r}")
-                ch.notes.append((int(n.group(1)), n.group(2).strip()))
+                _note_line(ch, ln.strip())
             elif block == "new_terms":
-                ch.new_terms.append(ln.strip())
+                _term_line(ch, ln.strip())
             else:
-                ch.term_objections.append(ln.strip())
+                _objection_line(ch, ln.strip())
         chapters.append(ch)
     if not chapters:
         raise ParseError("no <chapter> blocks")

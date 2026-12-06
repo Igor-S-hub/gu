@@ -80,8 +80,9 @@ The human starts one command and can stop or kill it at any time. The next start
 - **Batcher.** Greedy pass over consecutive глав of one volume within `batch_hanzi`, with at least one глава per пачка.
 - **Mirror.** Renders the input and parses the output. The two directions are one module because they form one contract.
   - Block tags only at boundaries: `<chapter id="NNNN">`, `<title>`, `<notes>`, `<new_terms>`, `<term_objections>`.
-  - Inside the blocks, plain text: `[n] …` paragraphs, `[^k]: …` footnotes, term lines `zh — ru — type — note`.
-  - Terms and objections live inside their глава. Parsing never guesses: anything that is not exact is a parse failure, and a parse failure is a hard failure.
+  - Inside the blocks, plain text: `[n] …` paragraphs, `[^k]: …` footnotes, term lines `zh — ru — type[ — note]`, alias lines `X — алиас: zh`, objection lines `zh — proposed ru — rationale`.
+  - Terms, aliases and objections live inside their глава. Parsing never guesses: a broken skeleton (глава blocks, `<title>`, `[n]` lines, tags) is a parse failure, and a parse failure is a hard failure. A malformed line inside `<notes>`, `<new_terms>` or `<term_objections>` is dropped and becomes a флаг, so the run goes on and the problem stays visible.
+  - The exact input and output of each step, with examples, live in the role tickets (gu-prompts 03–07); the code is the source of truth.
 - **Prompt builder.** Per step, assembles the user message with the stable part first. Role instructions are not part of the message; they go to `model_instructions_file`.
 - **Checks.**
   - Hard: parse, all глав present, each `[n]` exactly once and non-empty, no CJK in paragraphs (footnotes exempt).
@@ -167,5 +168,5 @@ The human starts one command and can stop or kill it at any time. The next start
 ## Further Notes
 
 - `codex exec` (CLI 0.174.0) also offers `--strict-config` (fails on unknown config keys, which catches typos in the override list) and `--ignore-user-config` (removes the global config from the picture instead of overriding each key). Both are worth checking during implementation; adopt them if they don't break authentication or the project config.
-- `codex exec --json` is the planned source of `session_id` and token counts; confirm the event shape on the first real call and record it in the Engine module's docstring.
+- `codex exec --json` is the source of `session_id` and token counts; the observed event shape is recorded in a comment in `engine.py`.
 - Without the disables, the `prompt-input` output for this repo includes an `exec` JavaScript tool; that makes it a good positive control for the "no tools" assertion.

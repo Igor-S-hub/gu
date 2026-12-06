@@ -1,5 +1,3 @@
-"""Mirror contract and hard checks: a hard check must never give a false positive."""
-
 import pytest
 
 from gu_pipeline import checks, mirror
@@ -20,19 +18,33 @@ def test_render_numbers_chapters_and_paragraphs():
 
 def test_parse_accepts_the_skeleton():
     out = answer(extra="<notes>\n[^1]: Сноска.\n</notes>\n"
-                       "<new_terms>\n春秋蝉 — Весенняя Осенняя Цикада — гу — x\n</new_terms>\n"
-                       "<term_objections>\n春秋蝉 — почему\n</term_objections>\n")
+                       "<new_terms>\n春秋蝉 — Весенняя Осенняя Цикада — гу — x\n月光蛊 — гу лунного света — гу\n"
+                       "方源儿 — алиас: 方源\n</new_terms>\n"
+                       "<term_objections>\n春秋蝉 — Цикада — почему — потому\n</term_objections>\n")
     [c] = mirror.parse(out)
     assert (c.id, c.title, c.paragraphs) == (1, "Название", [(1, "Раз."), (2, "Два.")])
     assert c.notes == [(1, "Сноска.")]
-    assert len(c.new_terms) == 1 and len(c.term_objections) == 1
+    assert c.new_terms == [("春秋蝉", "Весенняя Осенняя Цикада", "гу", "x"), ("月光蛊", "гу лунного света", "гу", "")]
+    assert c.aliases == [("方源儿", "方源")]
+    assert c.term_objections == [("春秋蝉", "Цикада", "почему — потому")]
+    assert c.bad == []
+
+
+def test_malformed_optional_lines_are_dropped_as_bad():
+    out = answer(title="Название[^1]",
+                 extra="<notes>\n[^1]: Раз.\n[^1]: Опять.\nпросто текст\n</notes>\n"
+                       "<new_terms>\n春秋蝉 — Цикада — гу — \n春秋蝉 | Цикада | гу\nмусор\n</new_terms>\n"
+                       "<term_objections>\n方源: лучше иначе\n</term_objections>\n")
+    [c] = mirror.parse(out)
+    assert c.title == "Название" and c.notes == [(1, "Раз.")] and not c.new_terms and not c.term_objections
+    assert [k for k, _ in c.bad] == ["bad_note", "bad_note", "bad_note", "bad_term_line", "bad_term_line",
+                                     "bad_term_line", "bad_objection_line"]
 
 
 @pytest.mark.parametrize("bad", [
     "```\n" + answer() + "```",                         # fence around the answer
     answer().replace("</chapter>", ""),                 # unclosed
     answer(body="[1] Раз.\nпродолжение\n[2] Два."),     # stray line inside the body
-    answer(extra="<notes>\nпросто текст\n</notes>\n"),   # malformed footnote line
     answer(extra="<foo>\n</foo>\n"),                    # unknown block
     answer(title=""),                                   # empty title
     answer().replace('id="0001"', 'id="1"'),            # id is not NNNN
@@ -73,3 +85,9 @@ def test_cjk_in_paragraph_but_not_in_footnote_and_not_cjk_punctuation():
 def test_cjk_in_title():
     assert failures(answer(title="Заголовок 蛊")) == ["cjk_in_title"]
     assert failures(answer(title="Заголовок。")) == ["cjk_in_title"]
+
+
+@pytest.mark.parametrize("line", ["方源,儿 — алиас: 方源", "方源儿 — алиас: 方|源", "方源儿 — алиас: 方源 — лишнее"])
+def test_alias_line_that_would_break_the_termbase_file_is_bad(line):
+    [c] = mirror.parse(answer(extra=f"<new_terms>\n{line}\n</new_terms>\n"))
+    assert c.aliases == [] and c.new_terms == [] and [k for k, _ in c.bad] == ["bad_term_line"]

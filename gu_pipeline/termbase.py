@@ -1,23 +1,3 @@
-"""Термбаза: a plain line-oriented file kept in git, plus the арбитр queue.
-
-File `termbase.txt` (repo root; a missing file is an empty термбаза).
-One entry per line, fields separated by ` | `; blank lines and lines starting with `#` are ignored:
-
-    zh | ru | type | note | first chapter | aliases | status | core
-
-- type: one of TYPES; note: free text (may be empty); first chapter: global глава number (may be empty);
-- aliases: zh strings separated by `,` (may be empty); status: `действующий` (default) or `устаревший`;
-- core: `core` marks an entry that goes into every prompt (empty otherwise).
-Trailing fields may be omitted (at least zh, ru, type). Hand edits are picked up on the next пачка
-because the file is read before every пачка. Merging only appends lines, so hand edits and comments survive.
-
-Queue `arbiter-queue.txt`: one item per line, `chapter | kind | text`, kind is `collision`, `alias` (a suspected alias: same ru, overlapping zh) or `objection`.
-It is appended on acceptance and committed with the пачка, so it survives a restart.
-
-Only `zh — ru` (plus the note when present) reaches the prompt; type, first chapter, aliases and
-status never do. Entries with status `устаревший` are not offered to the переводчик.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -98,7 +78,6 @@ class Termbase:
         return {k for e in self.entries for k in (e.zh, *e.aliases)}
 
     def find(self, text: str) -> list[Entry]:
-        """Non-core current entries whose zh or alias occurs in text; longest match first, no single-char keys."""
         index: dict[str, Entry] = {}
         for e in self.entries:
             if e.status == CURRENT:
@@ -121,32 +100,41 @@ class Termbase:
         return [e for e in found if not e.core]
 
     def glossary(self, text: str) -> str:
-        """`<glossary>` block: core first (stable), then entries found in text. Empty string when nothing."""
         lines = [f"{e.zh} — {e.ru}" + (f" — {e.note}" if e.note else "") for e in self.core() + self.find(text)]
         return "<glossary>\n" + "\n".join(lines) + "\n</glossary>\n\n" if lines else ""
 
 
-def filter_new_terms(lines: list[str], original: str, first: int) -> list[Entry]:
-    """Keep `zh — ru — type — note` lines: zh in the глава's original, not single-char, type in TYPES."""
-    out = []
-    for ln in lines:
-        p = [x.strip() for x in ln.split(" — ", 3)]
-        if len(p) < 3 or "|" in ln:
-            continue
-        zh, ru, typ = p[:3]
-        if len(zh) < 2 or not ru or typ not in TYPES or zh not in original:
-            continue
-        out.append(Entry(zh, ru, typ, p[3] if len(p) > 3 else "", first))
-    return out
+def filter_new_terms(terms: list[tuple[str, str, str, str]], original: str, first: int) -> list[Entry]:
+    return [Entry(zh, ru, typ, note, first) for zh, ru, typ, note in terms
+            if len(zh) >= 2 and typ in TYPES and zh in original]
 
 
+# Aliases from the переводчик are merged without the арбитр, like new terms: the first claim is fixed.
+def merge_aliases(tb: Termbase, aliases: list[tuple[str, str]], original: str) -> list[tuple[Entry, Entry]]:
+    changed: list[tuple[Entry, Entry]] = []
+    for alias, zh in aliases:
+        entry = next((e for e in tb.entries if e.status == CURRENT and zh in (e.zh, *e.aliases)), None)
+        if entry is None or len(alias) < 2 or alias not in original or alias in tb.keys():
+            continue
+        before = Entry(**vars(entry))
+        entry.aliases = (*entry.aliases, alias)
+        if not any(after is entry for _, after in changed):
+            changed.append((before, entry))
+    return changed
+
+
+def objection_problem(tb: Termbase, zh: str, ru: str) -> str | None:
+    entry = next((e for e in tb.entries if e.status == CURRENT and zh in (e.zh, *e.aliases)), None)
+    if entry is None:
+        return f"{zh} is not a current termbase key"
+    if ru == entry.ru:
+        return f"proposed ru equals the current one ({ru})"
+    return None
+
+
+# The first variant is fixed. A candidate whose ru is taken by another entry is queued for the арбитр instead of
+# added: kind `alias` when its zh overlaps a key of that entry, else `collision`.
 def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tuple[str, str, str]]]:
-    """Add candidates not yet known (the first variant is fixed). Returns (added, queued).
-
-    A candidate whose ru is already taken by another entry is only queued for the арбитр and not added, as
-    `(zh, text, kind)`: kind `alias` when its zh contains, or is contained in, a key of that entry (a suspected
-    alias of the same thing), else `collision` (two different things with one ru).
-    """
     added, queued = [], []
     for c in candidates:
         if c.zh in tb.keys():
@@ -160,17 +148,6 @@ def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tupl
         tb.entries.append(c)
         added.append(c)
     return added, queued
-
-
-def append_lines(path: Path | str, lines: list[str]) -> None:
-    """Append lines to a text file, keeping a newline boundary; no-op for an empty list."""
-    if not lines:
-        return
-    path = Path(path)
-    old = path.read_text(encoding="utf-8") if path.exists() else ""
-    if old and not old.endswith("\n"):
-        old += "\n"
-    path.write_text(old + "\n".join(lines) + "\n", encoding="utf-8")
 
 
 def queue_line(chapter: int, kind: str, text: str) -> str:
@@ -192,9 +169,6 @@ def read_queue(path: Path | str) -> list[tuple[int, str, str]]:
 
 
 def supersede(tb: Termbase, zh: str, new_ru: str) -> tuple[Entry, Entry, Entry] | None:
-    """A variant change in memory: the current entry with this zh becomes `устаревший` (and not core) and a
-    new current entry with `new_ru` is appended (same type, note, first chapter, aliases, core).
-    Returns (before, old, new), or None when no current entry has this zh."""
     old = next((e for e in tb.entries if e.zh == zh and e.status == CURRENT), None)
     if old is None:
         return None
@@ -205,18 +179,21 @@ def supersede(tb: Termbase, zh: str, new_ru: str) -> tuple[Entry, Entry, Entry] 
     return before, old, new
 
 
-def rewrite_text(text: str, before: Entry, old: Entry, new: Entry) -> str:
-    """The file text after `supersede`: the line of `before` is replaced in place by `old`, `new` is appended.
-    Comments, blank lines and hand edits elsewhere survive."""
+# In place, so comments and hand edits elsewhere in the file survive.
+def replace_line(text: str, before: Entry, after: Entry) -> str:
     out, hit = [], False
     for ln in text.splitlines():
         if not hit and ln.strip() and not ln.lstrip().startswith("#"):
             try:
                 if parse_line(ln) == before:
-                    ln, hit = old.line(), True
+                    ln, hit = after.line(), True
             except TermbaseError:
                 pass
         out.append(ln)
     if not hit:
         raise TermbaseError(f"line of {before.zh} not found in the termbase file")
-    return "\n".join(out + [new.line()]) + "\n"
+    return "\n".join(out) + "\n"
+
+
+def rewrite_text(text: str, before: Entry, old: Entry, new: Entry) -> str:
+    return replace_line(text, before, old) + new.line() + "\n"

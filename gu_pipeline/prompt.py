@@ -1,8 +1,3 @@
-"""Prompt builder: the user message per step, stable part first (cache prefix).
-
-Role instructions are not part of the message; they go to `model_instructions_file`.
-"""
-
 from __future__ import annotations
 
 from . import mirror
@@ -16,19 +11,17 @@ TAIL_PARAGRAPHS = 2
 
 
 def tail(previous: tuple[Chapter, str]) -> str:
-    """Last paragraphs of the previous глава: оригинал and the committed translation (no footnotes)."""
     ch, translation = previous
     blocks = [b.strip() for b in translation.split("\n\n")[1:]]  # drop the `## Глава` heading
     paras = [_MARK.sub("", b) for b in blocks if b and not b.startswith("[^")]
-    return ("<previous_chapter>\n" + "\n".join(ch.paragraphs[-TAIL_PARAGRAPHS:]) + "\n---\n"
-            + "\n".join(paras[-TAIL_PARAGRAPHS:]) + "\n</previous_chapter>\n\n")
+    return ("<previous_chapter>\n<original>\n" + "\n".join(ch.paragraphs[-TAIL_PARAGRAPHS:])
+            + "\n</original>\n<translation>\n" + "\n".join(paras[-TAIL_PARAGRAPHS:])
+            + "\n</translation>\n</previous_chapter>\n\n")
 
 
+# The stable part (style.md, the core of <glossary>) comes first so the cache prefix is reused between calls.
 def translator(style: str, chapters: list[Chapter], previous: tuple[Chapter, str] | None = None,
                termbase: Termbase | None = None, card: Card | None = None) -> str:
-    """`style.md` and `<glossary>` (core, then the terms found in the пачка) first, then the `<card>` (plot and
-    the rows of the characters found in the пачка), the tail of the previous глава (if any), then the глав
-    in mirror form."""
     text = original_text(chapters)
     glossary = termbase.glossary(text) if termbase else ""
     cards = card.block(card.find(text)) if card else ""
@@ -41,8 +34,6 @@ def original_text(chapters: list[Chapter]) -> str:
 
 
 def chronicler(card: Card, rows: list[Row], chapters: list[Chapter], parsed: list[mirror.ParsedChapter]) -> str:
-    """`<card>` (the current plot and the found rows) first, then each глава with its оригинал and translation.
-    The answer format is described in `card.py` (`<plot>` and `<characters>`)."""
     ru = {p.id: dict(p.paragraphs) for p in parsed}
     out = card.block(rows)
     for ch in chapters:
@@ -53,7 +44,6 @@ def chronicler(card: Card, rows: list[Row], chapters: list[Chapter], parsed: lis
 
 
 def plot_shrink(plot: str, limit: int) -> str:
-    """The plot to shorten. The answer: only the shortened plot text."""
     return f"Shorten the plot to at most {limit} tokens. Answer with the shortened plot only.\n\n<plot>\n{plot}\n</plot>\n"
 
 
@@ -62,8 +52,6 @@ NEIGHBOURS = 1
 
 def pravka(style: str, termbase: Termbase, chapter: Chapter, parsed: mirror.ParsedChapter,
            remarks: list[tuple[int, str]]) -> str:
-    """`style.md` and `<glossary>` first, then the remarks `[n] ...` and the оригинал + translation of the
-    paragraphs to fix and their ±NEIGHBOURS neighbours. The answer: only the corrected `[n]` paragraphs."""
     bad = {n for n, _ in remarks}
     show = sorted({m for n in bad for m in range(n - NEIGHBOURS, n + NEIGHBOURS + 1)
                    if 1 <= m <= len(chapter.paragraphs)})
@@ -78,9 +66,6 @@ def pravka(style: str, termbase: Termbase, chapter: Chapter, parsed: mirror.Pars
 
 
 def arbiter(style: str, items: list[dict]) -> str:
-    """`style.md` first, then one `<item id=".." chapter=".." kind="..">` per queued item: its text, the current
-    variant(s) and the excerpts (paragraph n of the оригинал and of the translation) pulled by the script.
-    The answer format is described in `arbiter.py` (`<decisions>` and `<log>`)."""
     out = style.rstrip() + "\n\n"
     for it in items:
         out += f'<item id="{it["id"]}" chapter="{it["chapter"]:04d}" kind="{it["kind"]}">\n{it["text"]}\n'
@@ -93,8 +78,6 @@ def arbiter(style: str, items: list[dict]) -> str:
 
 def retropravka(style: str, termbase: Termbase, chapter: Chapter, ru: list[str], zh: str, old: str, new: str,
                 bad: list[int]) -> str:
-    """`style.md` and `<glossary>` first, then the variant change and the paragraphs with the term (to fix)
-    with their ±NEIGHBOURS neighbours as context. The answer: only the corrected `[n]` paragraphs."""
     show = sorted({m for n in bad for m in range(n - NEIGHBOURS, n + NEIGHBOURS + 1)
                    if 1 <= m <= len(chapter.paragraphs)})
     glossary = termbase.glossary("\n".join(chapter.paragraphs[m - 1] for m in show))
@@ -108,9 +91,6 @@ def retropravka(style: str, termbase: Termbase, chapter: Chapter, ru: list[str],
 
 
 def note_reviewer(style: str, items: list[dict]) -> str:
-    """`style.md` first, then one `<note id=".." chapter=".." n="..">` per footnote added since the last run: the
-    paragraph of the оригинал (the zh phrase is in it), the translation paragraph with the mark, and the note text.
-    The answer format is described in `notes.py` (`<verdicts>` and `<log>`)."""
     out = style.rstrip() + "\n\n"
     for it in items:
         out += (f'<note id="{it["id"]}" chapter="{it["chapter"]:04d}" n="{it["n"]}">\n'

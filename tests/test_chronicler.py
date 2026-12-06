@@ -1,5 +1,3 @@
-"""Карточка and летописец in the run loop, with a fake Engine."""
-
 import json
 import subprocess
 

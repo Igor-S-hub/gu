@@ -1,34 +1,3 @@
-"""Рецензент примечаний: the periodic step on the same boundary as the арбитр, after it (and its ретроправки).
-The call only returns verdicts; the script edits files.
-
-Which footnotes are new (no state file): `notes-review/NNNN.md` (NNNN = the boundary, as `arbiter/NNNN.md`) is the
-proof the run happened. It holds the line `Просмотрено до главы: N` and one line `Рассмотрено: [глава, "text"]`
-per footnote seen (and per replaced text). A run reviews the footnotes of the translated глав up to the last
-committed глава whose (глава, text) is in no earlier report, so footnotes a ретроправка added to an already
-reviewed глава are sent too. A passed boundary without a report is a missed run and is caught up first on resume. No footnotes: the
-file is still written, without a call.
-
-Answer (strict; anything else is unparseable, retried once, then the run stops):
-
-    <verdicts>
-    1 | keep
-    2 | delete
-    3 | note | new note text
-    4 | phrase | old Russian phrase | new Russian phrase
-    </verdicts>
-    <log>
-    free Russian text (goes into notes-review/NNNN.md)
-    </log>
-
-Each id is a footnote number from the message, at most once; no verdict means keep. Nothing but whitespace
-outside the two blocks; `<log>` must not be empty.
-
-Applying: `delete` removes the mark and the definition; `note` swaps the whole note text; `phrase` replaces
-`old` by `new` in the paragraph holding the mark, only when `old` occurs there exactly once, otherwise a флаг
-(`note_review`). Then the footnotes are renumbered (mechanics.render_md) and the hard checks run on each touched
-глава; a глава that fails them keeps its old text and gets a флаг. Report and глав are one commit.
-"""
-
 from __future__ import annotations
 
 import json
@@ -62,8 +31,9 @@ def missing_boundaries(root: Path, period: int, done_upto: int) -> list[int]:
 _SEEN = re.compile(r"^Рассмотрено: (\[.*\])$", re.M)
 
 
+# Seen footnotes are (глава, text) pairs, not a глава watermark, so footnotes a ретроправка added to an already
+# reviewed глава are sent too.
 def reviewed(root: Path, boundary: int) -> set[tuple[int, str]]:
-    """(глава, note text) of every footnote seen by the reports below `boundary`."""
     out: set[tuple[int, str]] = set()
     for f in sorted((root / NOTES_DIR).glob("*.md")) if (root / NOTES_DIR).is_dir() else []:
         if f.stem.isdigit() and int(f.stem) < boundary:
@@ -75,7 +45,6 @@ _ANSWER = re.compile(r"\A\s*<verdicts>\n(.*?)</verdicts>\s*<log>\n(.*?)</log>\s*
 
 
 def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str]:
-    """id -> ("keep",) | ("delete",) | ("note", text) | ("phrase", old, new). Raises NotesError."""
     m = _ANSWER.match(text or "")
     if not m or not m.group(2).strip():
         raise NotesError("answer is not in <verdicts>/<log> form or the log is empty")
@@ -99,7 +68,6 @@ def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str
 
 
 def collect(chapters: list[Chapter], root: Path, seen: set[tuple[int, str]], upto: int) -> list[dict]:
-    """Footnotes of translated глав up to `upto` not in `seen`, numbered from 1 in the order of the text."""
     items: list[dict] = []
     for ch in chapters:
         path = out_path(root, ch)
@@ -122,13 +90,11 @@ def _ask(cfg: Config, root: Path, message: str, ids: set[int], step_call, bounda
 
 
 def _replace_outside_marks(p: str, old: str, new: str) -> str:
-    """Replace `old` by `new` in the text between footnote marks (the caller checked it occurs exactly once)."""
     parts = re.split(r"(\[\^\d+\])", p)
     return "".join(x if _MARK.fullmatch(x) else x.replace(old, new) for x in parts)
 
 
 def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]]) -> tuple[str | None, list[str], list[dict]]:
-    """The new text of one глава (None: nothing changed or rejected), report lines, флаги."""
     heading, body, notes = arbiter.split_translation(text)
     defs = {int(m.group(1)): m.group(2) for m in map(_DEF.match, notes) if m}
     lines: list[str] = []
@@ -166,7 +132,6 @@ def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]]) -> tuple[str 
 
 def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int, done_upto: int, step_call,
                  style: str) -> None:
-    """One рецензент run for `boundary`: ask, apply, write `notes-review/NNNN.md`, commit. Raises HardStop."""
     items = collect(chapters, root, reviewed(root, boundary), done_upto)
     verdicts: dict[int, tuple] = {}
     log, sid = "новых примечаний нет, вызова рецензента не было", None

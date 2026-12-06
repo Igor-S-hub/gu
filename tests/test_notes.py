@@ -1,5 +1,3 @@
-"""Рецензент примечаний at the period boundary, with a fake Engine and a throwaway git repo."""
-
 import json
 
 import pytest
@@ -19,7 +17,6 @@ def verdicts(*lines):
 
 
 def with_notes(text, defs):
-    """Insert a `<notes>` block before the `</chapter>` of each glava in `defs` {gid: [lines]}."""
     for gid, lines in defs.items():
         a = text.index(f'<chapter id="{gid:04d}">')
         b = text.index("</chapter>", a)

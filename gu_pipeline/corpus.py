@@ -1,5 +1,3 @@
-"""Corpus: index of `original/volume N/<n>.md` (volume, local and global number, title, paragraphs)."""
-
 from __future__ import annotations
 
 import re

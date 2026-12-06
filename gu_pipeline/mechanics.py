@@ -1,5 +1,3 @@
-"""Mechanics: exact text cleanup done in code (ё->е, title, `[n]` removal, footnote renumbering)."""
-
 from __future__ import annotations
 
 import re
@@ -14,9 +12,8 @@ def _yo(s: str) -> str:
 
 
 def render_md(number: int, ch: ParsedChapter) -> str:
-    """Markdown of an accepted глава: `## Глава N. <title>`, paragraphs, renumbered footnotes."""
     notes = dict(ch.notes)
-    order: dict[int, int] = {}  # old footnote number -> new, in order of first use
+    order: dict[int, int] = {}
 
     def mark(m: re.Match) -> str:
         k = int(m.group(1))

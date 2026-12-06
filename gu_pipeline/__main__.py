@@ -1,5 +1,3 @@
-"""Command line: `python -m gu_pipeline run [--config pipeline.toml] [--limit-chapters N] [--dry-run]`."""
-
 from __future__ import annotations
 
 import argparse

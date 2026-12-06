@@ -1,5 +1,3 @@
-"""Арбитр and ретроправка in the run loop, with a fake Engine and a throwaway git repo."""
-
 import json
 import subprocess
 

@@ -1,5 +1,3 @@
-"""Soft checks: the term check must not give false positives on word forms."""
-
 from gu_pipeline import checks, mirror
 from gu_pipeline.corpus import Chapter
 from gu_pipeline.termbase import Entry, Termbase
@@ -41,11 +39,12 @@ def test_term_may_be_in_another_paragraph_of_the_chapter():
 
 
 def test_obsolete_variant_is_a_violation_even_without_key_in_original():
-    assert soft(["甲。"], ["Он взял Лунный Клинок."]) == [("term_obsolete", "[1]")]
+    tb = Termbase([*TB.entries, Entry("月刃", "Лунный Серп", "приём")])
+    assert soft(["甲。"], ["Он взял Лунный Клинок."], tb=tb) == [("term_obsolete", "[1]")]
 
 
 def test_obsolete_variant_inside_a_current_term_is_not_a_violation():
-    tb = Termbase([Entry("道", "Дао", "прочее", status="устаревший"),
+    tb = Termbase([Entry("道", "Дао", "прочее", status="устаревший"), Entry("道", "Путь", "прочее"),
                    Entry("大道", "Великое Дао", "прочее")])
     assert soft(["大道。"], ["Постиг Великое Дао."], tb=tb) == []
     assert soft(["大道。"], ["Постиг Великое Дао. Просто Дао."], tb=tb) == [("term_obsolete", "[1]")]
@@ -70,3 +69,20 @@ def test_shorter_key_inside_a_longer_key_does_not_raise_term_missing():
 
 def test_term_missing_points_at_every_paragraph_with_the_key():
     assert soft(["春秋蝉。", "乙。", "春秋蝉。"], ["Раз.", "Два.", "Три."]) == [("term_missing", "[1]"), ("term_missing", "[3]")]
+
+
+def test_remark_details_name_the_variant_to_use():
+    tb = Termbase([Entry("月刃", "Лунный Клинок", "приём", status="устаревший"),
+                   Entry("月刃", "Лунное Лезвие", "приём"), Entry("春秋蝉", "Весенняя Осенняя Цикада", "гу")])
+    ch = Chapter(1, 1, 1, "标题", ["月刃。", "春秋蝉。"], 10)
+    p = mirror.ParsedChapter(1, "T", [(1, "Взял Лунный Клинок."), (2, "Нашёл насекомое.")])
+    assert {f.detail for f in checks.soft(p, ch, tb)} >= {
+        "[1] Лунный Клинок → Лунное Лезвие", "[2] 春秋蝉 — Весенняя Осенняя Цикада"}
+
+
+def test_obsolete_variant_without_a_current_one_is_a_flag_but_not_a_pravka_remark():
+    tb = Termbase([Entry("月刃", "Лунный Клинок", "приём", status="устаревший")])
+    ch = Chapter(1, 1, 1, "标题", ["甲。"], 10)
+    p = mirror.ParsedChapter(1, "T", [(1, "Он взял Лунный Клинок.")], [])
+    [f] = checks.soft(p, ch, tb)
+    assert f.check == "term_obsolete" and not f.detail.startswith("[") and "?" not in f.detail

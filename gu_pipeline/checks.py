@@ -1,5 +1,3 @@
-"""Hard and soft checks. Return findings, never call the model. A finding must be a real defect."""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -23,6 +21,7 @@ class Finding:
     detail: str = ""
 
 
+# A hard finding stops the run, so it must never be a false positive.
 def hard(parsed: list[ParsedChapter], expected: list[Chapter]) -> list[Finding]:
     out: list[Finding] = []
     got = Counter(c.id for c in parsed)
@@ -71,8 +70,8 @@ def _analyzer():
 
 
 @lru_cache(maxsize=None)
+# Every lemma of every parse: matching on the intersection avoids false positives.
 def _lemmas(word: str) -> frozenset[str]:
-    """Every lemma of any parse (ё folded to е): matching on intersection avoids false positives."""
     return frozenset(p.normal_form.replace("ё", "е") for p in _analyzer().parse(word))
 
 
@@ -81,7 +80,6 @@ def _words(text: str) -> list[str]:
 
 
 def _spans(text_words: list[frozenset[str]], term: list[frozenset[str]]) -> list[tuple[int, int]]:
-    """(start, end) word spans where the lemma sequence `term` occurs."""
     k = len(term)
     if not k:
         return []
@@ -98,8 +96,6 @@ def _lemma_seq(text: str) -> list[frozenset[str]]:
 
 
 def _longest_match_entries(text: str, tb: Termbase) -> set[int]:
-    """The ids of the current entries found in `text` by longest match, like Termbase.find (core included):
-    a key inside a longer key's match (古月 in 古月方源) does not count."""
     index = {}
     for e in tb.entries:
         if e.status == CURRENT:
@@ -121,13 +117,6 @@ def _longest_match_entries(text: str, tb: Termbase) -> set[int]:
 
 
 def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = True) -> list[Finding]:
-    """Soft findings of one accepted глава (`detail` is `[n] excerpt`, n = the paragraph to fix).
-
-    - `term_missing`: a current entry's zh/alias occurs in the оригинал but its ru is in no word form
-      anywhere in the translation (lemma sequences; a multi-word ru must appear contiguously, in order);
-    - `term_obsolete`: an `устаревший` ru variant appears in a paragraph;
-    - `footnotes_many`: more than MAX_FOOTNOTES footnotes.
-    """
     out: list[Finding] = []
     if len(parsed.notes) > MAX_FOOTNOTES:
         out.append(Finding("footnotes_many", parsed.id, f"{len(parsed.notes)} footnotes"))
@@ -136,6 +125,7 @@ def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = T
     paras = [(n, text, _lemma_seq(text)) for n, text in sorted(parsed.paragraphs)]
     whole = [w for _, _, seq in paras for w in seq]
     occurring = [_longest_match_entries(p, tb) for p in original.paragraphs]
+    current = {e.zh: e.ru for e in tb.entries if e.status == CURRENT}
     for e in tb.entries:
         term = _lemma_seq(e.ru)
         if e.status == OBSOLETE:
@@ -143,10 +133,13 @@ def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = T
                 # a match inside a current term's span is not the old variant ("Дао" in "Великое Дао")
                 cover = [s for c in tb.entries if c.status == CURRENT for s in _spans(seq, _lemma_seq(c.ru))]
                 if any(not any(a <= s and t <= b for a, b in cover) for s, t in _spans(seq, term)):
-                    out.append(Finding("term_obsolete", parsed.id, f"[{n}] {e.ru} -> {text[:80]}"))
+                    if e.zh in current:
+                        out.append(Finding("term_obsolete", parsed.id, f"[{n}] {e.ru} → {current[e.zh]}"))
+                    else:  # no current variant (hand-edited termbase): a флаг for the human, no правка remark
+                        out.append(Finding("term_obsolete", parsed.id, f"{e.ru} in paragraph {n}, no current variant of {e.zh}"))
                     break
         elif e.status == CURRENT:
             at = [i for i, found in enumerate(occurring, 1) if id(e) in found]
             if at and not _contains(whole, term):
-                out += [Finding("term_missing", parsed.id, f"[{i}] {e.zh} -> {e.ru}") for i in at[:MAX_MISSING_PARAGRAPHS]]
+                out += [Finding("term_missing", parsed.id, f"[{i}] {e.zh} — {e.ru}") for i in at[:MAX_MISSING_PARAGRAPHS]]
     return out

@@ -1,8 +1,3 @@
-"""Ledger: stdout progress lines (пачка/глава unindented, steps indented by 4) and failure records.
-
-`usage.jsonl` itself is appended by the Engine.
-"""
-
 from __future__ import annotations
 
 import json
@@ -34,7 +29,6 @@ def stop_line(reason: str, session_id: str | None) -> None:
 
 
 def record_flags(path: Path, batch: list[Chapter], flags: list[dict], session_id: str | None) -> None:
-    """Append one record per hard defect to `flags.jsonl`: глава, check, [n], excerpt, session_id."""
     ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with open(path, "a", encoding="utf-8") as f:
         for fl in flags:

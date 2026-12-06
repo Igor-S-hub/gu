@@ -1,5 +1,3 @@
-"""Engine runner pieces, tested on fixture streams (no codex, no tokens)."""
-
 import json
 import subprocess
 

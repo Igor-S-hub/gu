@@ -22,3 +22,5 @@ See spec: Mechanics, user stories 8, 20.
 ## Answer
 
 Mechanics (ё->е in title, paragraphs and notes; orphan marks and definitions dropped; sequential `[^1]…`) already lived in `mechanics.render_md`; added a test for ё and orphan definitions. `prompt.translator` takes `previous=(chapter, translation)` and inserts a `<previous_chapter>` block (last 2 paragraphs of the оригинал, `---`, last 2 of the translation, footnote marks and definitions stripped) after `style.md` and before the mirror. `runner._previous` finds the глава before the пачка by `global_number` and reads its committed file, so it works across пачка boundaries; none for глава 1, and a stdout WARNING (no tail) if the file is missing. `run` gained `first`/`last` (CLI `--from N --to M`, global numbers) next to `--limit-chapters`.
+
+Contract fix (gu-prompts/01): `<previous_chapter>` separates the оригинал and the translation with `<original>`/`<translation>` instead of `---`, like the летописец and правка input.

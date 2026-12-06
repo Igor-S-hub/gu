@@ -60,7 +60,6 @@ def test_yo_removed_everywhere_and_orphan_definition_dropped():
 
 
 def card_cfg(tmp_path, extra="", steps=("chronicler", "plot_shrink")):
-    """A config with the given optional steps; the карточка/арбитр opt-outs are set for the steps left out."""
     optouts = ("" if "chronicler" in steps else "card = false\n") + ("" if "arbiter" in steps else "arbiter = false\n")
     path = write_cfg(tmp_path, optouts=optouts)
     body = "".join(f'[steps.{s}]\nmodel = "m"\neffort = "low"\nrole_file = "roles/t.md"\n' for s in steps)

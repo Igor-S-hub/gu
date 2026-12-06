@@ -1,5 +1,3 @@
-"""Probe: one глава, empty карточка, nothing merged; output outside tracked state."""
-
 import json
 import subprocess
 

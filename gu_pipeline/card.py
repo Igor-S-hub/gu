@@ -1,31 +1,3 @@
-"""Карточка: the plot text and the character table, two plain files in git (repo root).
-
-Plot `card-plot.txt`: a few lines about the current moment; the летописец rewrites it whole every пачка.
-A missing file is an empty plot. Its size is limited in tokens by `plot_limit_tokens` in the config,
-measured with `estimate_tokens`.
-
-Table `card-characters.txt`: one character per line, fields separated by ` | `; blank lines and lines
-starting with `#` are ignored and survive updates (changed rows are replaced in place, new rows appended):
-
-    zh | aliases | ru | gender | gender chapter | address
-
-- aliases: zh strings separated by `,` (may be empty);
-- gender: `муж`, `жен` or `?` (not known yet); gender chapter: global глава number where it was established
-  (may be empty);
-- address: free text on ты/вы forms of address (may be empty; the last field may be omitted).
-The table has no size limit. Names and aliases must be unique and at least 2 characters long
-(a `CardError` at load, like the термбаза). A missing file is an empty table.
-
-Летописец answer (strict; anything else is unparseable):
-
-    <plot>
-    full new plot
-    </plot>
-    <characters>
-    zh | aliases | ru | gender | gender chapter | address    (additions and changes only; may be empty)
-    </characters>
-"""
-
 from __future__ import annotations
 
 import math
@@ -46,7 +18,6 @@ class CardError(ValueError):
 
 
 def estimate_tokens(text: str) -> int:
-    """Cheap token estimate: 1 token per CJK character, 1 per 3 other characters (rounded up)."""
     cjk = len(_CJK.findall(text))
     return cjk + math.ceil((len(text) - cjk) / CHARS_PER_TOKEN)
 
@@ -91,7 +62,6 @@ def _validate(rows: list[Row]) -> None:
 
 
 def parse_answer(text: str | None) -> tuple[str, list[Row]]:
-    """The летописец answer: (new plot, row additions and changes). Raises CardError."""
     m = re.fullmatch(r"\s*<plot>(.*?)</plot>\s*<characters>(.*?)</characters>\s*", text or "", re.S)
     if not m or not m.group(1).strip():
         raise CardError("answer is empty or not in <plot>/<characters> form")
@@ -133,7 +103,6 @@ class Card:
         return card
 
     def find(self, text: str) -> list[Row]:
-        """Rows whose zh or alias occurs in text; longest match first, no single-char keys."""
         index: dict[str, Row] = {}
         for r in self.rows:
             for k in r.keys():
@@ -155,7 +124,6 @@ class Card:
         return found
 
     def apply(self, plot: str, changes: list[Row]) -> "Card":
-        """A new card: the plot replaced, rows with a known zh replaced in place, others appended."""
         items = list(self.items)
         for r in changes:
             at = next((i for i, x in enumerate(items) if isinstance(x, Row) and x.zh == r.zh), None)
@@ -174,7 +142,6 @@ class Card:
         return "".join((i.line() if isinstance(i, Row) else i) + "\n" for i in self.items)
 
     def block(self, rows: list[Row]) -> str:
-        """`<card>` for the переводчик and the летописец: the plot and the given rows. Empty when both are empty."""
         if not self.plot and not rows:
             return ""
         out = "<card>\n"

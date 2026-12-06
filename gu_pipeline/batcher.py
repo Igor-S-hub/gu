@@ -1,5 +1,3 @@
-"""Batcher: greedy пачки of consecutive глав of one volume within `batch_hanzi`, at least one глава."""
-
 from __future__ import annotations
 
 from .corpus import Chapter

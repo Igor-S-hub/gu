@@ -1,5 +1,6 @@
 """Термбаза: exact-logic unit tests plus the run loop wiring (fake Engine, throwaway git repo)."""
 
+import json
 import subprocess
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from gu_pipeline import prompt, runner, termbase
 from gu_pipeline.corpus import Chapter
 from gu_pipeline.termbase import Entry, Termbase
-from test_run_loop import repo, fake, chapters, no_real_codex  # noqa: F401
+from test_run_loop import repo, fake, chapters, no_real_codex, read_flags  # noqa: F401
 
 
 def tb(*lines):
@@ -58,9 +59,9 @@ def test_obsolete_not_offered():
 
 
 def test_filter_new_terms():
-    lines = ["春秋蝉 — Цикада — гу — заметка", "不在 — нет — гу", "蝉 — цикада — гу", "月光蛊 — Лунный гу — зверушка",
-             "月光蛊 — Лунный гу — гу", "мусор"]
-    out = termbase.filter_new_terms(lines, "春秋蝉 月光蛊", 7)
+    terms = [("春秋蝉", "Цикада", "гу", "заметка"), ("不在", "нет", "гу", ""), ("蝉", "цикада", "гу", ""),
+             ("月光蛊", "Лунный гу", "зверушка", ""), ("月光蛊", "Лунный гу", "гу", "")]
+    out = termbase.filter_new_terms(terms, "春秋蝉 月光蛊", 7)
     assert [(e.zh, e.note, e.first) for e in out] == [("春秋蝉", "заметка", 7), ("月光蛊", "", 7)]
 
 
@@ -91,18 +92,22 @@ def answer_with_terms(chs, extra):
 
 CH = [Chapter(1, 1, 1, "标题", ["春秋蝉。", "乙乙。"], 100)]
 TERMS = ("<new_terms>\n春秋蝉 — Цикада — гу — нота\n不在 — нет — гу\n</new_terms>\n"
-         "<term_objections>\n方源: лучше иначе\n</term_objections>\n")
+         "<term_objections>\n春秋蝉 — Весенняя цикада — «春秋» здесь сезоны\n方源 — Фан — не ключ\n</term_objections>\n")
 
 
 def test_accepted_batch_merges_queues_and_commits_together(repo):
     root, cfg = repo
     runner.run(cfg, CH, root, call=fake([answer_with_terms(CH, TERMS)], []))
     assert (root / "termbase.txt").read_text(encoding="utf-8") == "春秋蝉 | Цикада | гу | нота | 1\n"
-    assert termbase.read_queue(root / "arbiter-queue.txt") == [(1, "objection", "方源: лучше иначе")]
+    assert termbase.read_queue(root / "arbiter-queue.txt") == [
+        (1, "objection", "春秋蝉 — Весенняя цикада — «春秋» здесь сезоны")]
+    flags = [json.loads(ln) for ln in (root / "flags.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(f["check"], f["chapter"]) for f in flags] == [("bad_objection_line", 1)]
     files = subprocess.run(["git", "show", "--name-only", "--format=", "HEAD"], cwd=root, capture_output=True,
                            text=True).stdout.split()
     assert {"termbase.txt", "arbiter-queue.txt"} <= set(files)
-    assert subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True).stdout == ""
+    assert subprocess.run(["git", "status", "--porcelain", "--", ".", ":!flags.jsonl"], cwd=root, capture_output=True,
+                          text=True).stdout == ""
 
 
 def test_rejected_batch_leaves_termbase_and_queue_untouched(repo):
@@ -154,3 +159,31 @@ def test_merge_queues_a_suspected_alias_with_its_own_kind():
     added, queued = termbase.merge(t, [Entry("古月方", "Гу Юэ Фан Юань", "персонаж"), Entry("房远", "Гу Юэ Фан Юань", "персонаж")])
     assert added == [] and [(z, k) for z, _, k in queued] == [("古月方", "alias"), ("房远", "collision")]
     assert "suspected alias of 古月方源" in queued[0][1]
+
+
+def test_alias_merged_into_existing_line_in_place(repo):
+    root, cfg = repo
+    (root / "termbase.txt").write_text("# seed\n方源 | Фан Юань | персонаж\n", encoding="utf-8")
+    subprocess.run(["git", "add", "termbase.txt"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-qm", "seed"], cwd=root, check=True)
+    chs = [Chapter(1, 1, 1, "标题", ["方源儿笑了。", "乙乙。"], 100)]
+    extra = "<new_terms>\n方源儿 — алиас: 方源\n不在 — алиас: 方源\n古月 — алиас: 无名\n</new_terms>\n"
+    runner.run(cfg, chs, root, call=fake([answer_with_terms(chs, extra)], []))
+    assert (root / "termbase.txt").read_text(encoding="utf-8") == "# seed\n方源 | Фан Юань | персонаж |  |  | 方源儿\n"
+
+
+def test_termbase_stop_still_records_the_soft_flags_already_collected(repo, monkeypatch):
+    root, cfg = repo
+    (root / "termbase.txt").write_text("方源 | Фан Юань | персонаж\n", encoding="utf-8")
+    subprocess.run(["git", "add", "termbase.txt"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-qm", "seed"], cwd=root, check=True)
+
+    def broken(*a):
+        raise termbase.TermbaseError("line changed on disk")
+    monkeypatch.setattr(termbase, "replace_line", broken)
+    chs = [Chapter(1, 1, 1, "标题", ["方源儿笑了。", "乙乙。"], 100)]
+    notes = "<notes>\n" + "".join(f"[^{i}]: n{i}\n" for i in range(1, 12)) + "</notes>\n"
+    extra = notes + "<new_terms>\n方源儿 — алиас: 方源\n</new_terms>\n"
+    with pytest.raises(runner.HardStop, match="termbase"):
+        runner.run(cfg, chs, root, call=fake([answer_with_terms(chs, extra)], []))
+    assert "footnotes_many" in {r["check"] for r in read_flags(root)}

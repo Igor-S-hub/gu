@@ -26,3 +26,5 @@ See spec: Checks (soft), user stories 14–19.
 - Single-character zh keys are deliberately skipped by the term check (`len(k) > 1`): a noise guard, consistent with `Termbase.find`/`load`, which reject or ignore them. An `устаревший` ru that only occurs inside a current term's ru span (old "Дао" in current "Великое Дао") is not a violation.
 
 Final review fix: the term check finds keys by longest match (like `Termbase.find`), so 古月 inside 古月方源 raises no `term_missing`; a `term_missing` finding is emitted for each paragraph (up to 5) where the term occurs.
+
+Contract fix (gu-prompts/01): remark and флаг details are `[n] zh — ru` for `term_missing` and `[n] старый → действующий` for `term_obsolete`. Before, `term_obsolete` showed a piece of the translation and the правка was not told the variant to use.

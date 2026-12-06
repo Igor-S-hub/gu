@@ -1,5 +1,3 @@
-"""Карточка: loading, longest-match row lookup, летописец answer parsing, applying, token estimate."""
-
 import pytest
 
 from gu_pipeline import card

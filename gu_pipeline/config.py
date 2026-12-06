@@ -1,26 +1,3 @@
-"""Pipeline config: loaded from a TOML file in the repo (`pipeline.toml`).
-
-    batch_hanzi = 3000
-    limit_threshold = 80               # percent of either usage window, default 80
-    term_check = true                  # soft term check + правка (default true; needs [steps.pravka])
-    style = "style.md"                 # paths are relative to the config file
-    plot_limit_tokens = 1500           # карточка plot limit, see card.estimate_tokens
-    [steps.translator]
-    model = "..."; effort = "medium"; role_file = "roles/translator.md"
-
-    arbiter_period = 50                # арбитр/ретроправка every N глав (global number), default 50
-
-Only the term check (`term_check`) and the рецензент примечаний (`note_review`) are plain toggles.
-The карточка and the арбитр are mandatory: a missing `[steps.chronicler]` / `[steps.arbiter]` is a startup
-error unless `card = false` / `arbiter = false` is set explicitly.
-The арбитр needs `[steps.retropravka]` (the fix call). The рецензент примечаний is on when
-`[steps.note_reviewer]` is present (and `note_review = false` is not set); it runs on the same period boundary
-as the арбитр, after it (see notes.py).
-The карточка needs `[steps.plot_shrink]` (the "shorten the plot to N" call) as well.
-
-A missing role file or `style.md` is a startup error (ConfigError).
-"""
-
 from __future__ import annotations
 
 import tomllib
@@ -30,8 +7,8 @@ from pathlib import Path
 ALLOWED_EFFORTS = ("none", "minimal", "low", "medium")
 
 
+# If quality is poor, change the model, not the effort.
 def check_effort(effort: str) -> str:
-    """Reject effort above medium: if quality is poor, change the model, not the effort."""
     if effort not in ALLOWED_EFFORTS:
         raise ValueError(
             f"effort {effort!r} is not allowed (max medium; one of {', '.join(ALLOWED_EFFORTS)})"

@@ -20,6 +20,8 @@ The карточка is committed with the пачка. See spec: Card, user stor
 
 ## Answer
 
-Implemented in `gu_pipeline/card.py` (card files `card-plot.txt` and `card-characters.txt`, format and the strict летописец answer format in the module docstring), `prompt.py` (translator `<card>`, `chronicler`, `plot_shrink`), `runner.py` (`_chronicle`, committed atomically with the пачка) and `config.py` (`plot_limit_tokens`, default 1500; the карточка is on when `[steps.chronicler]` is set and then needs `[steps.plot_shrink]`). Token estimate: 1 per CJK char, 1 per 3 other chars. Tests: `tests/test_card.py`, `tests/test_chronicler.py`. The role files `roles/chronicler.md` and `roles/plot_shrink.md` are inputs and are not written here.
+Implemented in `gu_pipeline/card.py` (card files `card-plot.txt` and `card-characters.txt`, format in `parse_row` / `Row.line`; the летописец answer format is in gu-prompts/05), `prompt.py` (translator `<card>`, `chronicler`, `plot_shrink`), `runner.py` (`_chronicle`, committed atomically with the пачка) and `config.py` (`plot_limit_tokens`, default 1500; the карточка is on when `[steps.chronicler]` is set and then needs `[steps.plot_shrink]`). Token estimate: 1 per CJK char, 1 per 3 other chars. Tests: `tests/test_card.py`, `tests/test_chronicler.py`. The role files `roles/chronicler.md` and `roles/plot_shrink.md` are inputs and are not written here.
 
 Final review fix: the карточка (and the арбитр) is mandatory: a missing `[steps.chronicler]` / `[steps.arbiter]` is a startup config error unless `card = false` / `arbiter = false` is set. Only `term_check` and `note_review` are plain toggles.
+
+Contract (gu-prompts/01): the летописец answer format is unchanged and now lives in gu-prompts/05 with an example; the module docstring is removed.
