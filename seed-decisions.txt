@@ -93,3 +93,53 @@
 阳蛊 | accept
 白豕蛊 | accept
 骨肉团圆蛊 | accept
+剑遁仙蛊 | accept
+星萤蛊 | accept
+天蓬蛊 | accept
+宿命仙蛊 | alias: 宿命蛊
+变形仙蛊 | accept
+智道仙蛊 | reject: составное из пути и 仙蛊 — задано style.md
+雷电蛊 | accept
+血本仙蛊 | accept
+通天蛊 | accept
+风蛊 | reject: фрагмент (旋风蛊、追风蛊、凉风蛊)
+毒誓蛊 | accept
+养蛊 | reject: оборот «растить гу» — перевод по контексту
+爱情仙蛊 | alias: 爱情蛊
+什么蛊 | reject: фраза «какой гу»
+洞地蛊 | accept
+催动仙蛊 | reject: фраза «пустить в ход бессмертный гу»
+血道仙蛊 | reject: составное из пути и 仙蛊 — задано style.md
+赤铁舍利蛊 | accept
+炼仙蛊 | reject: фраза «выплавлять бессмертный гу»
+运道仙蛊 | reject: составное из пути и 仙蛊 — задано style.md
+希望蛊 | accept
+苦力蛊 | accept
+奴隶蛊 | accept
+白玉蛊 | accept
+万我仙蛊 | accept
+鸿运齐天蛊 | accept
+信道仙蛊 | reject: составное из пути и 仙蛊 — задано style.md
+驭狼蛊 | accept
+气囊蛊 | accept
+斗蛊 | reject: оборот «сражаться на гу» и фрагмент 战斗蛊师 — перевод по контексту
+次炼蛊 | reject: фрагмент (这次炼蛊、一次炼蛊)
+星念蛊 | accept
+思想蛊 | accept
+修复宿命蛊 | reject: фраза «восстановить гу Судьба»
+特意蛊 | accept
+天妒仙蛊 | accept
+似水流年仙蛊 | accept
+人如故仙蛊 | accept
+星念仙蛊 | accept
+梦道仙蛊 | reject: составное из пути и 仙蛊 — задано style.md
+新蛊 | reject: фраза «новый гу»
+血月蛊 | accept
+刃蛊 | accept
+天机仙蛊 | alias: 天机蛊
+子蛊 | reject: фрагмент (胡子蛊师、游子蛊、浪子蛊)
+自力更生蛊 | accept
+偷生仙蛊 | accept
+白莲巨蚕蛊 | accept
+移动蛊 | reject: описательная категория — перевод по контексту
+月蛊 | accept
