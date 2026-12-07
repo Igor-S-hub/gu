@@ -45,7 +45,7 @@ Built by `gu_pipeline/prompt.py` `chronicler` / `plot_shrink`, parsed by `gu_pip
 …
 </original>
 <translation>
-— Фан Юань, отдай Весенне-осеннюю цикаду…
+— Фан Юань, отдай Цикаду весны и осени…
 …
 </translation>
 </chapter>
@@ -62,11 +62,11 @@ Built by `gu_pipeline/prompt.py` `chronicler` / `plot_shrink`, parsed by `gu_pip
 
 ```
 <plot>
-Фан Юань вернулся на пятьсот лет назад с помощью Весенне-осенней цикады …
+Фан Юань вернулся на пятьсот лет назад с помощью Цикады весны и осени …
 </plot>
 <characters>
 方源 | 方老魔 | Фан Юань | муж | 1 | ты — всем; вы — старейшинам клана
-古月方正 |  | Гуюэ Фанчжэн | муж | 2 |
+古月方正 |  | Гуюэ Фан Чжэн | муж | 2 |
 </characters>
 ```
 

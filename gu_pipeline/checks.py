@@ -95,7 +95,8 @@ def _lemma_seq(text: str) -> list[frozenset[str]]:
     return [_lemmas(w) for w in _words(text)]
 
 
-def _longest_match_entries(text: str, tb: Termbase) -> set[int]:
+# entry id -> the first key of that entry found in text (the remark names what the original holds)
+def _longest_match_entries(text: str, tb: Termbase) -> dict[int, str]:
     index = {}
     for e in tb.entries:
         if e.status == CURRENT:
@@ -105,15 +106,16 @@ def _longest_match_entries(text: str, tb: Termbase) -> set[int]:
     by_first: dict[str, list[str]] = {}
     for k in sorted(index, key=len, reverse=True):
         by_first.setdefault(k[0], []).append(k)
-    found, i = [], 0
+    found: dict[int, str] = {}
+    i = 0
     while i < len(text):
         k = next((k for k in by_first.get(text[i], ()) if text.startswith(k, i)), None)
         if k is None:
             i += 1
         else:
-            found.append(index[k])
+            found.setdefault(id(index[k]), k)
             i += len(k)
-    return {id(e) for e in found}
+    return found
 
 
 def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = True) -> list[Finding]:
@@ -141,5 +143,6 @@ def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = T
         elif e.status == CURRENT:
             at = [i for i, found in enumerate(occurring, 1) if id(e) in found]
             if at and not _contains(whole, term):
-                out += [Finding("term_missing", parsed.id, f"[{i}] {e.zh} — {e.ru}") for i in at[:MAX_MISSING_PARAGRAPHS]]
+                out += [Finding("term_missing", parsed.id, f"[{i}] {occurring[i - 1][id(e)]} — {e.ru}")
+                        for i in at[:MAX_MISSING_PARAGRAPHS]]
     return out

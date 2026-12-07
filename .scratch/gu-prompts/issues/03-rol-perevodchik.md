@@ -18,7 +18,6 @@ Requirements (sources: gu-translation/02, 05, 06, 09; contract — 01):
 
 - [ ] The role file exists at the path the config names and follows the contract of 01 by example, without restating `style.md`.
 - [ ] `--dry-run` (or `codex debug prompt-input`) shows the role, `style.md` and the context blocks in the order of 01.
-- [ ] A run on volume 1, глава 1 passes the hard checks.
 - [ ] Passes the shared requirements in the spec.
 
 ## Contract
@@ -32,7 +31,8 @@ The script builds the message and parses the answer (`gu_pipeline/prompt.py` `tr
 
 <glossary>
 方源 — Фан Юань
-春秋蝉 — Весенне-осенняя цикада — гу, ключ сюжета
+春秋蝉 — Цикада весны и осени — гу, ключ сюжета
+元石 — первобытный камень
 </glossary>
 
 <card>
@@ -75,7 +75,7 @@ The script builds the message and parses the answer (`gu_pipeline/prompt.py` `tr
 ```
 <chapter id="0001">
 <title>Даже в смерти сердце демона не раскаивается</title>
-[1] — Фан Юань, отдай Весенне-осеннюю цикаду, и я подарю тебе быструю смерть!
+[1] — Фан Юань, отдай Цикаду весны и осени, и я подарю тебе быструю смерть!
 [2] — Старый демон Фан, не надейся вырваться[^1]…
 <notes>
 [^1]: Пояснение образа в одно-два предложения.
@@ -86,7 +86,7 @@ The script builds the message and parses the answer (`gu_pipeline/prompt.py` `tr
 古月方源 — алиас: 方源
 </new_terms>
 <term_objections>
-春秋蝉 — Цикада весны и осени — «春秋» здесь «годы, время»: «利用春秋蝉的力量，就能逆流而上»
+元石 — (предлагаемый ru) — (обоснование с цитатой из оригинала: «…»)
 </term_objections>
 </chapter>
 <chapter id="0002">

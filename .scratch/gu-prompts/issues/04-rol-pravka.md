@@ -27,12 +27,12 @@ Built by `gu_pipeline/prompt.py` `pravka`, parsed by `gu_pipeline/mirror.py` `pa
 
 <glossary>
 方源 — Фан Юань
-春秋蝉 — Весенне-осенняя цикада
+春秋蝉 — Цикада весны и осени
 </glossary>
 
 <remarks>
-[2] term_missing: 春秋蝉 — Весенне-осенняя цикада
-[5] term_obsolete: Цикада весны и осени → Весенне-осенняя цикада
+[2] term_missing: 春秋蝉 — Цикада весны и осени
+[5] term_obsolete: Весенне-осенняя цикада → Цикада весны и осени
 </remarks>
 
 <chapter id="0001">
@@ -53,14 +53,14 @@ Built by `gu_pipeline/prompt.py` `pravka`, parsed by `gu_pipeline/mirror.py` `pa
 
 - `<glossary>`: the core plus the terms found in the shown оригинал paragraphs.
 - Remark lines:
-  - `[n] term_missing: zh — ru`: zh occurs in paragraph n of the оригинал, but ru appears in no word form anywhere in the translated глава (up to 5 paragraphs per term);
+  - `[n] term_missing: zh — ru`: zh occurs in paragraph n of the оригинал, but ru appears in no word form anywhere in the translated глава (up to 5 paragraphs per term); zh is the key as found in that paragraph (the entry's zh or one of its aliases), so the model can locate it;
   - `[n] term_obsolete: старый → действующий`: an `устаревший` variant appears in paragraph n.
 - `<paragraph>` blocks: every paragraph named in a remark, plus its ±1 neighbours as context. The translation may carry footnote marks `[^k]`.
 
 **Output:** only `[n] text` lines, one per corrected paragraph, among the paragraphs named in the remarks; footnote marks kept as they are.
 
 ```
-[2] — Старый демон Фан, Весенне-осенняя цикада у тебя…
+[2] — Старый демон Фан, Цикада весны и осени у тебя…
 [5] …
 ```
 

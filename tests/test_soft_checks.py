@@ -86,3 +86,9 @@ def test_obsolete_variant_without_a_current_one_is_a_flag_but_not_a_pravka_remar
     p = mirror.ParsedChapter(1, "T", [(1, "Он взял Лунный Клинок.")], [])
     [f] = checks.soft(p, ch, tb)
     assert f.check == "term_obsolete" and not f.detail.startswith("[") and "?" not in f.detail
+
+
+def test_term_missing_names_the_key_found_in_the_paragraph():
+    ch = Chapter(1, 1, 1, "标题", ["蛊修。"], 10)
+    p = mirror.ParsedChapter(1, "T", [(1, "Он был магом.")])
+    assert [f.detail for f in checks.soft(p, ch, TB)] == ["[1] 蛊修 — мастер гу"]
