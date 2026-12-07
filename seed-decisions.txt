@@ -1,0 +1,95 @@
+智道 | accept
+魔道 | accept
+力道 | accept
+炼道 | accept
+宙道 | accept
+信道 | accept
+正道 | accept
+天道 | accept
+梦道 | accept
+运道 | accept
+魂道 | accept
+血道 | accept
+奴道 | accept
+气道 | accept
+土道 | accept
+人道 | accept
+剑道 | accept
+水道 | accept
+炎道 | accept
+阵道 | accept
+化道 | reject: фрагмент 变化道 и 炼化道痕
+木道 | accept
+宇道 | accept
+食道 | accept
+星道 | accept
+律道 | accept
+光道 | accept
+风道 | accept
+偷道 | accept
+音道 | accept
+暗道 | accept
+金道 | accept
+毒道 | accept
+雷道 | accept
+云道 | accept
+冰道 | accept
+虚道 | accept
+刀道 | accept
+火道 | alias: 炎道
+骨道 | accept
+画道 | accept
+情道 | accept
+雪道 | accept
+月道 | accept
+禁道 | accept
+宿命蛊 | accept
+智慧蛊 | accept
+胆识蛊 | accept
+八转仙蛊 | reject: составное из ранга и 仙蛊 — задано style.md
+年蛊 | accept
+寿蛊 | accept
+七转仙蛊 | reject: составное из ранга и 仙蛊 — задано style.md
+月光蛊 | accept
+九转仙蛊 | reject: составное из ранга и 仙蛊 — задано style.md
+本命蛊 | accept
+全力以赴蛊 | accept
+态度蛊 | accept
+六转仙蛊 | reject: составное из ранга и 仙蛊 — задано style.md
+第二空窍蛊 | accept
+生蛊 | reject: фрагмент (野生蛊虫、更生蛊、陌生蛊师)
+意蛊 | reject: фрагмент (假意蛊、特意蛊、我意蛊)
+至尊仙胎蛊 | accept
+爱情蛊 | accept
+炼制仙蛊 | reject: фраза «выплавить бессмертный гу»
+核心仙蛊 | reject: фраза «ключевой бессмертный гу» — перевод по контексту
+神游蛊 | accept
+火蛊 | accept
+宙道仙蛊 | reject: составное из пути и 仙蛊 — задано style.md
+信道凡蛊 | reject: составное из пути и 凡蛊 — задано style.md
+力仙蛊 | reject: фрагмент (我力仙蛊、吃力仙蛊、鼎力仙蛊)
+净魂仙蛊 | accept
+星门蛊 | accept
+防御蛊 | reject: описательная категория — перевод по контексту
+种蛊 | reject: фрагмент (这种蛊、各种蛊虫)
+悔蛊 | accept
+动蛊 | reject: фрагмент (催动蛊虫、移动蛊)
+信蛊 | accept
+飞剑仙蛊 | accept
+门蛊 | reject: фрагмент (星门蛊、楚门蛊仙、开门蛊)
+自己蛊 | accept
+力道仙蛊 | reject: составное из пути и 仙蛊 — задано style.md
+野蛊 | accept
+血颅蛊 | accept
+天机蛊 | accept
+野生仙蛊 | reject: составное «дикий бессмертный гу» — задано style.md и 野蛊
+仇恨蛊 | accept
+侦察蛊 | reject: описательная категория (侦察蛊师 — разведчик) — перевод по контексту
+定仙游蛊 | accept
+梦道凡蛊 | reject: составное из пути и 凡蛊 — задано style.md
+玉皮蛊 | accept
+暗渡仙蛊 | accept
+推杯换盏蛊 | accept
+阳蛊 | accept
+白豕蛊 | accept
+骨肉团圆蛊 | accept

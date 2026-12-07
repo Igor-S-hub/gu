@@ -29,7 +29,16 @@ def main(argv: list[str] | None = None) -> int:
     rc.add_argument("--out", default="termbase-candidates.txt")
     rc.add_argument("--top", type=int, default=400, help="how many non-蛊 candidates to list")
     rc.add_argument("--volume", type=int, action="append", help="restrict to a volume (repeatable)")
+    sc = sub.add_parser("seed-check", help="check the затравка against the candidate list; fill first chapters")
+    sc.add_argument("--original", default="original")
+    sc.add_argument("--candidates", default="termbase-candidates.txt")
+    sc.add_argument("--decisions", default="seed-decisions.txt")
+    sc.add_argument("--termbase", default="termbase.txt")
+    sc.add_argument("--next", type=int, default=0, help="print the next N undecided candidates")
     args = ap.parse_args(argv)
+    if args.cmd == "seed-check":
+        from . import seed
+        return seed.main(args.candidates, args.decisions, args.termbase, corpus.load(args.original), args.next)
     if args.cmd == "rank-candidates":
         from . import candidates
         path, gu, total = candidates.run(corpus.load(args.original), args.out, top=args.top,
