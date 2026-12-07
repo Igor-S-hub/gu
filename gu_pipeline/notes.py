@@ -5,9 +5,10 @@ import re
 from pathlib import Path
 
 from . import arbiter, checks, common, engine, ledger, mechanics, mirror, prompt
-from .common import HardStop, flag, out_path
+from .common import TERMBASE_FILE, HardStop, flag, out_path
 from .config import Config
 from .corpus import Chapter
+from .termbase import Termbase, TermbaseError
 
 NOTES_DIR = "notes-review"
 _UPTO = re.compile(r"^Просмотрено до главы: (\d+)$", re.M)
@@ -44,27 +45,38 @@ def reviewed(root: Path, boundary: int) -> set[tuple[int, str]]:
 _ANSWER = re.compile(r"\A\s*<verdicts>\n(.*?)</verdicts>\s*<log>\n(.*?)</log>\s*\Z", re.S)
 
 
+# A verdict is (action, note text or None, (old, new) or None). The phrase pair comes only with a delete or a note,
+# when the change touches the phrase itself (gu-translation/08).
 def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str]:
     m = _ANSWER.match(text or "")
     if not m or not m.group(2).strip():
         raise NotesError("answer is not in <verdicts>/<log> form or the log is empty")
-    out: dict[int, tuple] = {}
+    actions: dict[int, tuple] = {}
+    phrases: dict[int, tuple[str, str]] = {}
     for ln in m.group(1).splitlines():
         if not ln.strip():
             continue
         f = [x.strip() for x in ln.split("|")]
-        if not f[0].isdigit() or int(f[0]) not in ids or int(f[0]) in out:
+        if not f[0].isdigit() or int(f[0]) not in ids:
             raise NotesError(f"bad id in {ln[:60]!r}")
+        i = int(f[0])
+        if len(f) == 4 and f[1] == "phrase" and f[2] and f[3] and f[2] != f[3]:
+            if i in phrases:
+                raise NotesError(f"second phrase for id {i}")
+            phrases[i] = (f[2], f[3])
+            continue
+        if i in actions:
+            raise NotesError(f"second verdict for id {i}")
         if f[1:] in (["keep"], ["delete"]):
-            v: tuple = (f[1],)
-        elif len(f) == 3 and f[1] == "note" and f[2]:
-            v = ("note", f[2])
-        elif len(f) == 4 and f[1] == "phrase" and f[2] and f[3] and f[2] != f[3]:
-            v = ("phrase", f[2], f[3])
+            actions[i] = (f[1], None)
+        elif len(f) == 3 and f[1] == "note" and f[2] and not f[2].startswith("[^"):
+            actions[i] = ("note", f[2])
         else:
             raise NotesError(f"bad verdict line {ln[:60]!r}")
-        out[int(f[0])] = v
-    return out, m.group(2).strip()
+    for i in phrases:
+        if actions.get(i, ("keep",))[0] == "keep":
+            raise NotesError(f"phrase for id {i} without delete or note")
+    return {i: (*a, phrases.get(i)) for i, a in actions.items()}, m.group(2).strip()
 
 
 def collect(chapters: list[Chapter], root: Path, seen: set[tuple[int, str]], upto: int) -> list[dict]:
@@ -77,9 +89,11 @@ def collect(chapters: list[Chapter], root: Path, seen: set[tuple[int, str]], upt
         defs = {int(m.group(1)): m.group(2) for m in map(_DEF.match, notes) if m}
         if len(body) != len(ch.paragraphs):
             continue
-        for n, p in enumerate(body, 1):
+        taken: set[int] = set()
+        for n, p in enumerate(body, 1):  # one item per footnote, at its first mark
             for k in map(int, _MARK.findall(p)):
-                if k in defs and (ch.global_number, defs[k]) not in seen:
+                if k in defs and k not in taken and (ch.global_number, defs[k]) not in seen:
+                    taken.add(k)
                     items.append({"id": len(items) + 1, "chapter": ch.global_number, "n": n, "mark": k,
                                   "original": ch.paragraphs[n - 1], "translation": p, "text": defs[k]})
     return items
@@ -94,30 +108,43 @@ def _replace_outside_marks(p: str, old: str, new: str) -> str:
     return "".join(x if _MARK.fullmatch(x) else x.replace(old, new) for x in parts)
 
 
-def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]]) -> tuple[str | None, list[str], list[dict]]:
+def _term_findings(ch: Chapter, body: list[str], tb: Termbase) -> set[tuple[str, str]]:
+    parsed = mirror.ParsedChapter(ch.global_number, "", list(enumerate(body, 1)))
+    return {(f.check, f.detail) for f in checks.soft(parsed, ch, tb, terms=True)
+            if f.check in ("term_missing", "term_obsolete")}
+
+
+def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]], tb: Termbase | None
+           ) -> tuple[str | None, list[str], list[dict], int]:
     heading, body, notes = arbiter.split_translation(text)
+    before = list(body)
     defs = {int(m.group(1)): m.group(2) for m in map(_DEF.match, notes) if m}
     lines: list[str] = []
     flags: list[dict] = []
-    for it, v in todo:
+    applied = 0
+    for it, (action, note, phrase) in todo:
         n, k = it["n"], it["mark"]
         where = f"- №{it['id']} (глава {ch.global_number:04d}, [{n}]): "
-        if v[0] == "delete":
-            body = [re.sub(rf"\[\^{k}\]", "", p) for p in body]  # every mark, not only in paragraph n
+        new_body = [re.sub(rf"\[\^{k}\]", "", p) for p in body] if action == "delete" else list(body)
+        if phrase:
+            # The whole verdict waits on the phrase: a deleted note beside an unchanged calque reads worse than both.
+            # A delete drops its mark first, so a phrase may span the place where the mark stood.
+            old, new = mechanics._yo(phrase[0]), mechanics._yo(phrase[1])
+            if sum(x.count(old) for x in re.split(r"\[\^\d+\]", new_body[n - 1])) != 1 or "[^" in old + new:
+                flags.append(flag("note_review", ch.global_number, n,
+                                  f"verdict not applied, phrase without an exact single match: {old} -> {new}"))
+                lines.append(where + "фраза не найдена точно, вердикт не применён, флаг")
+                continue
+            new_body[n - 1] = _replace_outside_marks(new_body[n - 1], old, new)
+            lines.append(where + f"фраза заменена: {old} -> {new}")
+        body = new_body
+        applied += 1
+        if action == "delete":
             defs.pop(k, None)
             lines.append(where + "примечание удалено")
-        elif v[0] == "note":
-            defs[k] = mechanics._yo(v[1])
+        else:
+            defs[k] = mechanics._yo(note)
             lines.append(where + "текст примечания заменён")
-        elif v[0] == "phrase":
-            old, new = v[1], mechanics._yo(v[2])
-            if sum(x.count(old) for x in re.split(r"\[\^\d+\]", body[n - 1])) != 1 or "[^" in old + new:
-                flags.append(flag("note_review", ch.global_number, n,
-                                  f"phrase replacement not applied (no exact single match): {old} -> {new}"))
-                lines.append(where + "фраза не найдена точно, флаг")
-            else:
-                body[n - 1] = _replace_outside_marks(body[n - 1], old, new)
-                lines.append(where + f"фраза заменена: {old} -> {new}")
     title = _TITLE.match(heading)
     parsed = mirror.ParsedChapter(ch.global_number, title.group(1) if title else heading,
                                   list(enumerate(body, 1)), sorted(defs.items()))
@@ -125,9 +152,20 @@ def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]]) -> tuple[str 
     if bad:
         d = "; ".join(f"{f.check} {f.detail}" for f in bad)
         return (None, [f"- глава {ch.global_number:04d}: правки отменены, жёсткие проверки: {d}"],
-                [flag("note_review", ch.global_number, None, f"changes discarded, hard checks failed: {d}")])
+                [flag("note_review", ch.global_number, None, f"changes discarded, hard checks failed: {d}")], 0)
+    if tb is not None and body != before:  # a new phrase may drop a закреплённый вариант or bring back an old one
+        for check, detail in sorted(_term_findings(ch, body, tb) - _term_findings(ch, before, tb)):
+            m = re.match(r"\[(\d+)\]\s*(.*)", detail, re.S)
+            flags.append(flag(check, ch.global_number, int(m.group(1)) if m else None, m.group(2) if m else detail))
     new_text = mechanics.render_md(ch.global_number, parsed)  # renumbers the footnotes
-    return (new_text if new_text != text else None), lines, flags
+    return (new_text if new_text != text else None), lines, flags, applied
+
+
+def _load_termbase(root: Path) -> Termbase:
+    try:
+        return Termbase.load(root / TERMBASE_FILE)
+    except TermbaseError as e:
+        raise HardStop(f"termbase: {e}") from e
 
 
 def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int, done_upto: int, step_call,
@@ -142,23 +180,26 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
     flags: list[dict] = []
     lines: list[str] = []
     by_id = {c.global_number: c for c in chapters}
+    tb = _load_termbase(root) if cfg.term_check else None
+    applied = 0
     for gid in sorted({it["chapter"] for it in items}):
         todo = [(it, verdicts[it["id"]]) for it in items
                 if it["chapter"] == gid and verdicts.get(it["id"], ("keep",))[0] != "keep"]
         if not todo:
             continue
         path = out_path(root, by_id[gid])
-        new, ls, fl = _apply(by_id[gid], path.read_text(encoding="utf-8"), todo)
+        new, ls, fl, ap = _apply(by_id[gid], path.read_text(encoding="utf-8"), todo, tb)
+        applied += ap
         lines += ls
         flags += fl
         if new is not None:
             contents[str(path.relative_to(root))] = new
-    kept = sum(1 for it in items if verdicts.get(it["id"], ("keep",))[0] == "keep")
     seen = [(it["chapter"], it["text"]) for it in items]
-    seen += [(it["chapter"], mechanics._yo(verdicts[it["id"]][1])) for it in items if verdicts.get(it["id"], ("",))[0] == "note"]
+    seen += [(it["chapter"], mechanics._yo(verdicts[it["id"]][1])) for it in items
+             if verdicts.get(it["id"], ("",))[0] == "note"]
     report = [f"# Рецензент примечаний, граница {boundary:04d}", "", f"Просмотрено до главы: {done_upto}",
               *(f"Рассмотрено: {json.dumps(list(x), ensure_ascii=False)}" for x in seen),
-              f"Примечаний: {len(items)}, оставлено: {kept}", "", "## Решения", "", *(lines or ["- изменений нет"]), "",
+              f"Примечаний: {len(items)}, применено вердиктов: {applied}", "", "## Решения", "", *(lines or ["- изменений нет"]), "",
               "## Журнал рецензента", "", log, ""]
     report += common.flags_report(flags)
     contents[report_path(boundary)] = "\n".join(report)

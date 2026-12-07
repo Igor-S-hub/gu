@@ -99,7 +99,7 @@ def retropravka(style: str, termbase: Termbase, chapter: Chapter, ru: list[str],
 def note_reviewer(style: str, items: list[dict]) -> str:
     out = style.rstrip() + "\n\n"
     for it in items:
-        out += (f'<note id="{it["id"]}" chapter="{it["chapter"]:04d}" n="{it["n"]}">\n'
+        out += (f'<note id="{it["id"]}" chapter="{it["chapter"]:04d}" n="{it["n"]}" mark="{it["mark"]}">\n'
                 f'<original>{it["original"]}</original>\n<translation>[{it["n"]}] {it["translation"]}</translation>\n'
                 f'<text>{it["text"]}</text>\n</note>\n')
     return out

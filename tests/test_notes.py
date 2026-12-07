@@ -64,6 +64,7 @@ def test_boundary_sends_notes_with_zh_and_translation_and_keep_changes_nothing(r
     call, seen = calls(*batches(), verdicts("1 | keep", "2 | keep", "3 | keep"))
     runner.run(cfg_for(repo), chs(), repo, call=call)
     [rev] = reviews(seen)
+    assert '<note id="2" chapter="0001" n="2" mark="2">' in rev.stdin
     for s in ("春秋蝉飞。", "Один[^1].", "Заметка А", "Заметка Б", "Заметка В", "STYLE-TEXT"):
         assert s in rev.stdin
     assert "Заметка Б" in tr(repo, 1) and "Заметка В" in tr(repo, 3)
@@ -74,11 +75,11 @@ def test_boundary_sends_notes_with_zh_and_translation_and_keep_changes_nothing(r
 
 
 def test_verdicts_delete_note_phrase_applied_and_renumbered(repo):
-    call, seen = calls(*batches(), verdicts("1 | delete", "2 | phrase | Два | Две", "3 | note | Новый текст"))
+    call, seen = calls(*batches(), verdicts("1 | delete", "2 | note | Заметка Б2", "2 | phrase | Два | Две", "3 | note | Новый текст"))
     runner.run(cfg_for(repo), chs(), repo, call=call)
     t1, t3 = tr(repo, 1), tr(repo, 3)
     assert "Один." in t1 and "Заметка А" not in t1
-    assert "Две[^1] тут." in t1 and "[^1]: Заметка Б" in t1 and "[^2]" not in t1  # renumbered
+    assert "Две[^1] тут." in t1 and "[^1]: Заметка Б2" in t1 and "[^2]" not in t1  # renumbered
     assert "Три[^1]." in t3 and "[^1]: Новый текст" in t3 and "Заметка В" not in t3
     assert not (repo / "flags.jsonl").exists()
     assert git(repo, "status", "--porcelain", "-uno").strip() == ""
@@ -86,16 +87,43 @@ def test_verdicts_delete_note_phrase_applied_and_renumbered(repo):
         "notes-review/0003.md", "translation/ru/volume 1/1.md", "translation/ru/volume 1/3.md"}
 
 
-def test_phrase_without_exact_match_is_a_flag_and_text_unchanged(repo):
-    call, _ = calls(*batches(), verdicts("2 | phrase | Нет такого | Что-то"))
+@pytest.mark.parametrize("action", ["delete", "note | Новая Б"])
+def test_phrase_without_exact_match_is_a_flag_and_the_verdict_is_not_applied(repo, action):
+    call, _ = calls(*batches(), verdicts(f"2 | {action}", "2 | phrase | Нет такого | Что-то"))
     runner.run(cfg_for(repo), chs(), repo, call=call)
     [rec] = read_flags(repo)
     assert rec["check"] == "note_review" and rec["chapter"] == 1 and rec["n"] == 2
-    assert "Два[^2] тут." in tr(repo, 1)
+    assert "Два[^2] тут." in tr(repo, 1) and "Заметка Б" in tr(repo, 1) and "Новая Б" not in tr(repo, 1)
+    rep = read(repo, "notes-review/0003.md")
+    assert "вердикт не применён" in rep and "применено вердиктов: 0" in rep
+
+
+def test_delete_with_phrase_spans_the_mark_and_old_with_yo_matches(repo):
+    texts = {(1, 1): "Один[^1].", (1, 2): "Еще два[^2] тут.", (3, 1): "Три[^1]."}
+    first = with_notes(answer(chs()[:2], texts), {1: ["[^1]: Заметка А", "[^2]: Заметка Б"]})
+    call, _ = calls(first, answer(chs()[2:]), verdicts("2 | delete", "2 | phrase | Ещё два тут | Снова двое здесь"))
+    runner.run(cfg_for(repo), chs(), repo, call=call)
+    t1 = tr(repo, 1)
+    assert "Снова двое здесь." in t1 and "Заметка Б" not in t1 and "Один[^1]." in t1
+    assert not (repo / "flags.jsonl").exists()
+    assert "применено вердиктов: 1" in read(repo, "notes-review/0003.md")
+
+
+def test_a_phrase_that_drops_a_term_is_flagged():
+    from gu_pipeline import termbase
+    tb = termbase.Termbase([termbase.parse_line("春秋蝉 | Цикада | гу | | 1")])
+    ch = chs()[0]
+    text = "## Глава 1. Т\n\nЦикада летит[^1].\n\nАбзац 2.\n\n[^1]: Заметка\n"
+    it = {"id": 1, "n": 1, "mark": 1}
+    new, _, flags, applied = notes._apply(ch, text, [(it, ("delete", None, ("Цикада летит", "Жук летит")))], tb)
+    assert "Жук летит." in new and applied == 1
+    assert [f["check"] for f in flags] == ["term_missing"]
+    _, _, flags, _ = notes._apply(ch, text, [(it, ("delete", None, None))], tb)
+    assert flags == []  # no phrase, no new term finding
 
 
 def test_hard_check_failure_discards_the_chapter_with_a_flag(repo):
-    call, _ = calls(*batches(), verdicts("1 | phrase | Один | 一", "3 | delete"))
+    call, _ = calls(*batches(), verdicts("1 | note | А", "1 | phrase | Один | 一", "3 | delete"))
     runner.run(cfg_for(repo), chs(), repo, call=call)
     assert "Один[^1]." in tr(repo, 1) and "一" not in tr(repo, 1)  # глава 1 untouched
     assert "[^1]" not in tr(repo, 3)  # глава 3 still applied
@@ -142,6 +170,14 @@ def test_parse_rejects_bad_id_duplicates_and_bad_phrase():
         notes.parse_answer(verdicts("1 | keep", "1 | delete"), {1})
     with pytest.raises(notes.NotesError):
         notes.parse_answer(verdicts("1 | phrase | a"), {1})
+    for lone in (["1 | phrase | a | b"], ["1 | keep", "1 | phrase | a | b"]):
+        with pytest.raises(notes.NotesError, match="without delete or note"):
+            notes.parse_answer(verdicts(*lone), {1})
+    with pytest.raises(notes.NotesError):
+        notes.parse_answer(verdicts("1 | delete", "1 | phrase | a | b", "1 | phrase | c | d"), {1})
+    with pytest.raises(notes.NotesError):
+        notes.parse_answer(verdicts("1 | note | [^2]: текст"), {1})
+    assert notes.parse_answer(verdicts("1 | phrase | a | b", "1 | delete"), {1})[0] == {1: ("delete", None, ("a", "b"))}
 
 
 def test_note_added_later_to_an_already_reviewed_chapter_is_sent(repo):
@@ -161,13 +197,15 @@ def test_note_added_later_to_an_already_reviewed_chapter_is_sent(repo):
 def test_delete_removes_every_mark_of_the_note(repo):
     texts = {(1, 1): "Один[^1].", (1, 2): "Два[^1]."}
     first = with_notes(answer(chs()[:2], texts), {1: ["[^1]: Общая заметка"]})
-    call, _ = calls(first, answer(chs()[2:]), verdicts("1 | delete", "2 | keep"))
+    call, seen = calls(first, answer(chs()[2:]), verdicts("1 | delete"))
     runner.run(cfg_for(repo), chs(), repo, call=call)
+    [rev] = reviews(seen)
+    assert rev.stdin.count("Общая заметка") == 1  # one footnote, one <note>, at its first mark
     assert "[^" not in tr(repo, 1) and "Общая заметка" not in tr(repo, 1)
 
 
 def test_phrase_does_not_match_inside_footnote_marks(repo):
-    call, _ = calls(*batches(), verdicts("1 | phrase | 1 | 9"))
+    call, _ = calls(*batches(), verdicts("1 | delete", "1 | phrase | 1 | 9"))
     runner.run(cfg_for(repo), chs(), repo, call=call)
     assert "Один[^1]." in tr(repo, 1)
     [rec] = read_flags(repo)
