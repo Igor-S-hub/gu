@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from gu_pipeline import arbiter, config, engine, runner, termbase
+from gu_pipeline import arbiter, config, engine, prompt, runner, termbase
 from gu_pipeline.config import Config, Step
 from gu_pipeline.corpus import Chapter
 
@@ -211,6 +211,44 @@ def test_leftover_is_flagged_even_with_term_check_off(repo):
     call, _ = calls(*two_batches(), CHANGE, f"[1] {NEW} летит.", f"[1] {OLD} опять.")
     runner.run(make_cfg(repo, period=3, term_check=False), chs(), repo, call=call)
     assert [r["check"] for r in read_flags(repo)] == ["term_obsolete"]
+
+
+def test_empty_retropravka_answer_when_no_paragraph_has_the_old_variant_is_accepted(repo):
+    queued(repo)
+    texts = {(1, 1): f"{OLD} летит.", (3, 1): "Она здесь."}
+    call, seen = calls(answer(chs()[:2], texts), answer(chs()[2:], texts), CHANGE, f"[1] {NEW} летит.", "")
+    runner.run(make_cfg(repo, period=3, term_check=False), chs(), repo, call=call)
+    assert seen[-1].step == "retropravka" and "Она здесь." in tr(repo, 3)
+    assert not (repo / "flags.jsonl").exists()
+    assert "ответ не принят" not in read(repo, "arbiter/0003.md")
+
+
+def test_old_variant_left_in_a_footnote_becomes_a_flag(repo):
+    queued(repo)
+    second = answer(chs()[2:], {(3, 1): f"{OLD} здесь.[^1]"}).replace(
+        "</chapter>", f"<notes>\n[^1]: {OLD} — бессмертный гу.\n</notes>\n</chapter>")
+    call, _ = calls(answer(chs()[:2], T1), second, CHANGE, f"[1] {NEW} летит.", f"[1] {NEW} здесь.[^1]")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert f"[^1]: {OLD}" in tr(repo, 3) and f"{NEW} здесь.[^1]" in tr(repo, 3)
+    [rec] = read_flags(repo)
+    assert rec["check"] == "term_obsolete" and rec["chapter"] == 3 and rec["n"] is None
+    assert "footnote" in rec["excerpt"]
+
+
+def test_collision_item_shows_the_taken_entry_and_its_first_translated_excerpt(repo):
+    call, _ = calls(*two_batches())
+    runner.run(make_cfg(repo, period=100), chs(), repo, call=call)
+    tb = termbase.Termbase([termbase.Entry("春秋蝉", OLD, "гу", "бессмертный гу"),
+                            termbase.Entry("甲乙", OLD, "место", first=3)])
+    originals = chs()
+    originals[2] = Chapter(1, 3, 3, "t3", ["甲乙来。", "丁。", "戊。"], 100)
+    item = arbiter._item(1, (3, "collision", f"甲乙 — {OLD} (ru already used for 春秋蝉)"), tb, originals, repo)
+    assert item["current"] == [f"甲乙 — {OLD} — место"]
+    assert item["taken"] == {"line": f"春秋蝉 — {OLD} — гу — бессмертный гу", "zh": "春秋蝉", "chapter": 1,
+                             "excerpts": [(1, "春秋蝉飞。", f"{OLD} летит.")]}
+    msg = prompt.arbiter("S", [item])
+    assert f"taken: 春秋蝉 — {OLD}" in msg and '<excerpt of="春秋蝉" chapter="0001" n="1">' in msg
+    assert arbiter._item(1, (3, "objection", f"甲乙 — X — y"), tb, originals, repo)["taken"] is None
 
 
 def test_change_to_a_sentence_without_the_term_is_rejected_and_flagged(repo):

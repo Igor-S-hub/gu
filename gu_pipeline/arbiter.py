@@ -11,6 +11,8 @@ from .corpus import Chapter
 
 ARBITER_DIR = "arbiter"
 MAX_EXCERPTS = 3
+MAX_TAKEN_EXCERPTS = 2
+_TAKEN = re.compile(r"\((?:suspected alias of|ru already used for) (.+)\)\s*$")
 _FOOTNOTE_DEF = re.compile(r"\[\^\d+\]:")
 _MARKS = re.compile(r"\[\^\d+\]")
 _ZH = re.compile(r"^\s*([㐀-鿿豈-﫿]{2,})")
@@ -84,17 +86,42 @@ def _keys(tb: termbase.Termbase, zh: str) -> list[str]:
     return [k for k in dict.fromkeys([zh, *(a for e in tb.entries if e.zh == zh for a in e.aliases)]) if len(k) > 1]
 
 
-def _item(i: int, q: tuple[int, str, str], tb: termbase.Termbase, by_id: dict[int, Chapter], root: Path) -> dict:
+def _line(e: termbase.Entry) -> str:
+    return " — ".join([e.zh, e.ru, e.type, *([e.note] if e.note else [])]) + (
+        "" if e.status == termbase.CURRENT else f" ({e.status})")
+
+
+def _excerpts(ch: Chapter, root: Path, keys: list[str], skip: tuple[str, ...] | list[str] = ()) -> list[tuple[int, str, str]]:
+    hits = [n for n, p in enumerate(ch.paragraphs, 1) if any(k in p for k in keys) and not any(k in p for k in skip)]
+    body = _translation_body(root, ch) if hits else []
+    return [(n, ch.paragraphs[n - 1], body[n - 1] if body else "") for n in hits]
+
+
+# X of an alias or collision: its entry and the first translated chapter where X occurs without the item's zh,
+# so that the арбитр can compare the two referents.
+def _taken(text: str, zh: str, tb: termbase.Termbase, chapters: list[Chapter], root: Path) -> dict | None:
+    m = _TAKEN.search(text)
+    entry = m and next(iter(sorted((e for e in tb.entries if e.zh == m.group(1)),
+                                   key=lambda e: e.status != termbase.CURRENT)), None)
+    if not entry:
+        return None
+    keys, skip = _keys(tb, entry.zh), _keys(tb, zh)
+    for ch in chapters:
+        found = _excerpts(ch, root, keys, skip)
+        if found and found[0][2]:
+            return {"line": _line(entry), "zh": entry.zh, "chapter": ch.global_number,
+                    "excerpts": found[:MAX_TAKEN_EXCERPTS]}
+    return {"line": _line(entry), "zh": entry.zh, "chapter": None, "excerpts": []}
+
+
+def _item(i: int, q: tuple[int, str, str], tb: termbase.Termbase, chapters: list[Chapter], root: Path) -> dict:
     gid, kind, text = q
-    zh, ch = _zh(text, tb), by_id.get(q[0])
-    excerpts = []
-    if zh and ch:
-        body, keys = _translation_body(root, ch), _keys(tb, zh)
-        excerpts = [(n, p, body[n - 1] if body else "") for n, p in enumerate(ch.paragraphs, 1)
-                    if any(k in p for k in keys)]
+    zh, ch = _zh(text, tb), next((c for c in chapters if c.global_number == gid), None)
+    excerpts = _excerpts(ch, root, _keys(tb, zh)) if zh and ch else []
     return {"id": i, "chapter": gid, "kind": kind, "text": text, "excerpts": excerpts[:MAX_EXCERPTS],
-            "current": [f"{e.zh} — {e.ru}" for e in tb.entries
-                        if e.status == termbase.CURRENT and zh and (zh == e.zh or zh in e.aliases)]}
+            "current": [_line(e) for e in tb.entries
+                        if e.status == termbase.CURRENT and zh and (zh == e.zh or zh in e.aliases)],
+            "taken": _taken(text, zh, tb, chapters, root) if zh and kind in ("alias", "collision") else None}
 
 
 def _ask(cfg: Config, root: Path, message: str, ids: set[int], step_call, boundary: int):
@@ -116,8 +143,10 @@ def _reject(d: Decision, tb: termbase.Termbase, done: set[str]) -> str | None:
 
 # Any doubt about the answer ignores it whole.
 def _fixed_paragraphs(res: engine.Result, asked: set[int], body: list[str]) -> dict[int, str] | None:
-    if res.failure or not res.text:
+    if res.failure or res.text is None:
         return None
+    if not res.text.strip():  # no paragraph to fix had the old variant
+        return {}
     try:
         fixed = mirror.parse_paragraphs(res.text)
     except mirror.ParseError:
@@ -185,6 +214,9 @@ def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termba
             m = re.match(r"\[(\d+)\]\s*(.*)", f.detail, re.S)
             if f.check == "term_obsolete" and m and m.group(2).startswith(f"{old.ru} →"):
                 flags.append(flag("term_obsolete", ch.global_number, int(m.group(1)), m.group(2)))
+        # footnotes are outside the ретроправка: a leftover there is only flagged
+        flags += [flag("term_obsolete", ch.global_number, None, f"{old.ru} → {new.ru} in footnote: {note}")
+                  for note in notes if checks.obsolete_in(note, old.ru, tb)]
     return flags, lines
 
 
@@ -194,13 +226,13 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
         queue = termbase.read_queue(root / QUEUE_FILE)
     except termbase.TermbaseError as e:
         raise HardStop(f"termbase: {e}") from e
-    by_id = {c.global_number: c for c in chapters}
     contents: dict[str, str] = {}
     report = [f"# Арбитр, граница {boundary:04d}", "", f"Очередь: {len(queue)}", ""]
     decisions: dict[int, Decision] = {}
     log, sid = "очередь пуста, вызова арбитра не было", None
     if queue:
-        items = [_item(i, q, tb, by_id, root) for i, q in enumerate(queue, 1)]
+        ordered = sorted(chapters, key=lambda c: c.global_number)
+        items = [_item(i, q, tb, ordered, root) for i, q in enumerate(queue, 1)]
         found, log, sid = _ask(cfg, root, prompt.arbiter(style, items), {it["id"] for it in items}, step_call, boundary)
         decisions = {d.id: d for d in found}
         contents[QUEUE_FILE] = ""

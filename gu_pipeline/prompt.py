@@ -70,8 +70,14 @@ def arbiter(style: str, items: list[dict]) -> str:
     for it in items:
         out += f'<item id="{it["id"]}" chapter="{it["chapter"]:04d}" kind="{it["kind"]}">\n{it["text"]}\n'
         out += "".join(f"current: {c}\n" for c in it["current"])
+        taken = it.get("taken")
+        if taken:
+            out += f"taken: {taken['line']}\n"
         out += "".join(f'<excerpt n="{n}">\n<original>{o}</original>\n<translation>{t}</translation>\n</excerpt>\n'
                        for n, o, t in it["excerpts"])
+        if taken:
+            out += "".join(f'<excerpt of="{taken["zh"]}" chapter="{taken["chapter"]:04d}" n="{n}">\n<original>{o}</original>\n'
+                           f'<translation>{t}</translation>\n</excerpt>\n' for n, o, t in taken["excerpts"])
         out += "</item>\n"
     return out
 

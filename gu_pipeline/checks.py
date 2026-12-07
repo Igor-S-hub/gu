@@ -118,6 +118,16 @@ def _longest_match_entries(text: str, tb: Termbase) -> dict[int, str]:
     return found
 
 
+# A match inside a current term's span is not the old variant ("Дао" in "Великое Дао").
+def _obsolete_in(seq: list[frozenset[str]], term: list[frozenset[str]], tb: Termbase) -> bool:
+    cover = [s for c in tb.entries if c.status == CURRENT for s in _spans(seq, _lemma_seq(c.ru))]
+    return any(not any(a <= s and t <= b for a, b in cover) for s, t in _spans(seq, term))
+
+
+def obsolete_in(text: str, old_ru: str, tb: Termbase) -> bool:
+    return _obsolete_in(_lemma_seq(text), _lemma_seq(old_ru), tb)
+
+
 def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = True) -> list[Finding]:
     out: list[Finding] = []
     if len(parsed.notes) > MAX_FOOTNOTES:
@@ -132,9 +142,7 @@ def soft(parsed: ParsedChapter, original: Chapter, tb: Termbase, terms: bool = T
         term = _lemma_seq(e.ru)
         if e.status == OBSOLETE:
             for n, text, seq in paras:
-                # a match inside a current term's span is not the old variant ("Дао" in "Великое Дао")
-                cover = [s for c in tb.entries if c.status == CURRENT for s in _spans(seq, _lemma_seq(c.ru))]
-                if any(not any(a <= s and t <= b for a, b in cover) for s, t in _spans(seq, term)):
+                if _obsolete_in(seq, term, tb):
                     if e.zh in current:
                         out.append(Finding("term_obsolete", parsed.id, f"[{n}] {e.ru} → {current[e.zh]}"))
                     else:  # no current variant (hand-edited termbase): a флаг for the human, no правка remark

@@ -19,9 +19,9 @@ Requirements for the ретроправка:
 - **Output:** each sentence rewritten with the new variant in the right case form, the rest kept; the form lets the script replace by exact match.
 - **Completion criterion:** every given sentence is returned, none with the old variant.
 
-- [ ] Both role files exist at the configured paths with their output formats defined by example.
-- [ ] A run on a hand-made queue (one objection to keep, one change, one alias) gives the expected decisions and a Russian log.
-- [ ] Passes the shared requirements in the spec.
+- [x] Both role files exist at the configured paths with their output formats defined by example.
+- [x] A run on a hand-made queue (one objection to keep, one change, one alias) gives the expected decisions and a Russian log.
+- [x] Passes the shared requirements in the spec.
 
 ## Contract (as implemented)
 
@@ -42,24 +42,29 @@ current: 春秋蝉 — Весенне-осенняя цикада
 </item>
 <item id="2" chapter="0041" kind="alias">
 古月方源 — Фан Юань (suspected alias of 方源)
-current: 方源 — Фан Юань
+current: 古月方源 — Фан Юань
 …
 </item>
 <item id="3" chapter="0045" kind="collision">
 方圆 — Фан Юань (ru already used for 方源)
+current: 方圆 — Фан Юань — персонаж
+taken: 方源 — Фан Юань — персонаж
+<excerpt n="12">…</excerpt>
+<excerpt of="方源" chapter="0001" n="3">…</excerpt>
 …
 </item>
 ```
 
 - Kinds: `objection` (from `<term_objections>`), `alias` (a new zh with a taken ru, overlapping a key of that entry), `collision` (a new zh with a taken ru, no overlap).
 - Up to 3 excerpts per item: the paragraphs of the item's глава whose оригинал contains the zh (or an alias).
+- `current:` and `taken:` lines are `zh — ru — тип[ — примечание]`, with ` (устаревший)` on an old entry. An alias or collision also gets `taken:` (entry X) and up to 2 excerpts of X from the first translated глава where X occurs without the item's zh (`arbiter._taken`), so that the арбитр can compare the two referents.
 
 **Арбитр output** (nothing but the two blocks):
 
 ```
 <decisions>
 1 | keep
-3 | change | 方源 | Фан Юань
+3 | change | 方圆 | (новое имя)
 </decisions>
 <log>
 Русский журнал: что решено и почему (goes into arbiter/NNNN.md).
@@ -101,4 +106,13 @@ The paragraphs to fix are those whose оригинал contains the term, each s
 **Ретроправка output:** only `[n] text` lines, among the paragraphs to fix (the same form as the правка). Applied per paragraph, not per sentence (this differs from the requirement above).
 - The whole answer is ignored and flagged (`retropravka`) when it fails to parse, touches other paragraphs, brings CJK or changes the footnote marks.
 - A paragraph is rejected and flagged when a sentence without the old variant changed.
-- Leftovers of the old variant become флаги (`term_obsolete`).
+- An empty answer is valid: no paragraph to fix had the old variant.
+- Leftovers of the old variant become флаги (`term_obsolete`), in paragraphs and in footnotes; the ретроправка does not see footnotes, so a leftover there is only flagged.
+
+## Answer
+
+Role files `roles/arbiter.md` and `roles/retropravka.md`. The examples carry placeholders where a content sample would be an unproofread zh→ru claim. A ru that breaks a `<style>` rule counts as evidence for a change (古月方源 shares «Фан Юань» with 方源, but `<style>` gives the clan name). Review fixes in the script: an alias or collision item shows entry X with its excerpts (`taken:`); an empty ретроправка answer is valid; an old variant left in a footnote becomes a флаг.
+
+Run on `gpt-6.2-sol` with the final role texts, real volume 1 paragraphs and hand-written translations:
+- арбитр (medium), 4 items: objection 元石 on taste → keep; objection 春秋蝉 → change to «Цикада весны и осени»; alias 古月方源 → change to «Гуюэ Фан Юань»; collision 古月寨 / 古月山寨, one village → keep, comparing the excerpts of both. The answer parsed, and the log names old and new ru and the reason in Russian for every item.
+- ретроправка (low): the term in two sentences in two cases, both replaced and declined, the rest unchanged; 古月方源 → «Гуюэ Фан Юань» in a paragraph that also has 方源 «Фан Юань»: only the 古月方源 occurrence changed.
