@@ -132,8 +132,9 @@ def objection_problem(tb: Termbase, zh: str, ru: str) -> str | None:
     return None
 
 
-# The first variant is fixed. A candidate whose ru is taken by another entry is queued for the арбитр instead of
-# added: kind `alias` when its zh overlaps a key of that entry, else `collision`.
+# The first variant is fixed. A candidate whose ru is taken by another entry is added and also queued for the арбитр
+# (gu-translation/06): kind `alias` when its zh overlaps a key of that entry, else `collision`. Being a key, it is
+# not queued again from later chapters.
 def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tuple[str, str, str]]]:
     added, queued = [], []
     for c in candidates:
@@ -144,7 +145,6 @@ def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tupl
             alias = any(k in c.zh or c.zh in k for k in (taken.zh, *taken.aliases))
             note = f"suspected alias of {taken.zh}" if alias else f"ru already used for {taken.zh}"
             queued.append((c.zh, f"{c.zh} — {c.ru} ({note})", "alias" if alias else "collision"))
-            continue
         tb.entries.append(c)
         added.append(c)
     return added, queued

@@ -69,7 +69,7 @@ current: 方源 — Фан Юань
 - Each id at most once; an item without a decision keeps the закреплённый вариант. `<decisions>` may be empty; `<log>` must not be. An unparseable answer is retried once, then the run stops with the queue intact.
 - `change | zh | new ru` is rejected (noted in the report, nothing changes) when zh has no current entry, the new ru is empty, contains `|`, equals the current one or is taken by another current entry, or zh was already changed in this run.
 - An applied change makes the old entry `устаревший`, adds a new current entry and runs a ретроправка on every translated глава whose оригинал contains the zh or an alias.
-- Gap: the decisions «merge as alias» and «split collision with new ru» required above have no line form and no code yet; this ticket defines them and updates gu-pipeline/09.
+- «Merge as alias» and «split collision with new ru» need no line form of their own: a candidate with a taken ru is added to the термбаза and queued (`termbase.merge`, restored per gu-translation/06; it had been queue-only since 8d1e889). `keep` then leaves two entries, different zh, one ru (the alias); `change | zh | new ru` on the candidate splits a collision. gu-pipeline/09 needs no change.
 
 **Ретроправка input:**
 

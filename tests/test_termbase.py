@@ -70,9 +70,9 @@ def test_merge_first_variant_fixed_and_collision():
     cands = [Entry("方源", "Фан Юань-2", "персонаж"), Entry("房远", "Фан Юань", "персонаж"),
              Entry("春秋蝉", "Цикада", "гу")]
     added, coll = termbase.merge(t, cands)
-    assert [e.zh for e in added] == ["春秋蝉"]  # the collision is queued only, not added
-    assert len(coll) == 1 and "房远" in coll[0][1]
-    assert "房远" not in t.keys()
+    assert [e.zh for e in added] == ["房远", "春秋蝉"]  # the collision is added and also queued
+    assert len(coll) == 1 and "房远" in coll[0][1] and coll[0][2] == "collision"
+    assert "房远" in t.keys()
     assert t.entries[0].ru == "Фан Юань"
 
 
@@ -157,8 +157,17 @@ def test_read_queue_rejects_short_lines(tmp_path):
 def test_merge_queues_a_suspected_alias_with_its_own_kind():
     t = tb("古月方源 | Гу Юэ Фан Юань | персонаж")
     added, queued = termbase.merge(t, [Entry("古月方", "Гу Юэ Фан Юань", "персонаж"), Entry("房远", "Гу Юэ Фан Юань", "персонаж")])
-    assert added == [] and [(z, k) for z, _, k in queued] == [("古月方", "alias"), ("房远", "collision")]
+    assert [e.zh for e in added] == ["古月方", "房远"] and {"古月方", "房远"} <= set(t.keys())
+    assert [(z, k) for z, _, k in queued] == [("古月方", "alias"), ("房远", "collision")]
     assert "suspected alias of 古月方源" in queued[0][1]
+
+
+def test_merge_queues_a_taken_ru_candidate_once():
+    t = tb("方源 | Фан Юань | персонаж")
+    cand = [Entry("房远", "Фан Юань", "персонаж")]
+    _, first = termbase.merge(t, cand)
+    added, second = termbase.merge(t, cand)
+    assert len(first) == 1 and added == [] and second == []
 
 
 def test_alias_merged_into_existing_line_in_place(repo):

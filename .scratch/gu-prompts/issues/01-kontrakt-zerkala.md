@@ -33,4 +33,4 @@ The code is the source of truth; each role ticket carries its formats with an ex
 - **Правка:** remarks are `[n] term_missing: zh — ru` / `[n] term_obsolete: старый → действующий`, followed by `<paragraph>` blocks for the remarked paragraphs and their ±1 neighbours. The answer is `[n]` lines only, a subset of the remarked paragraphs.
 - **Летописец:** `<plot>` + `<characters>` rows, unchanged. A changed row comes back whole; rows are never deleted.
 - Docstrings were removed across `gu_pipeline` and `tests`; comments stay only where they record a decision.
-- Open: the арбитр decisions «merge as alias» / «split collision» (gu-prompts/06) have no code yet.
+- The арбитр decisions «merge as alias» / «split collision» are `keep` / `change` on the candidate, which `merge` now adds to the термбаза as well as queueing (gu-prompts/06).
