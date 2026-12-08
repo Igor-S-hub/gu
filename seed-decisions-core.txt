@@ -1,0 +1,85 @@
+福地 | accept
+仙窍 | accept
+道痕 | accept
+蛊屋 | accept
+意志 | accept
+仙道 | reject: в составе 仙道杀招 задано style.md; отдельно — прилагательное «бессмертный» по контексту
+仙蛊屋 | accept
+仙元 | accept
+真传 | accept
+族长 | reject: обращение задано style.md («глава клана»)
+洞天 | accept
+传承 | accept
+元石 | accept
+荒兽 | accept
+家老 | accept
+魂魄 | accept
+修为 | accept
+仙僵 | accept
+蛊阵 | accept
+长老 | accept
+真元 | accept
+仙材 | accept
+境界 | accept
+五域 | accept
+宿命 | accept
+天意 | accept
+毛民 | accept
+流派 | accept
+蛊方 | accept
+宝黄天 | accept
+宗师 | accept
+念头 | accept
+巅峰 | accept
+石人 | accept
+资质 | accept
+兽王 | accept
+地灾 | accept
+魔头 | accept
+晋升 | reject: обычный глагол «подняться/повыситься» — перевод по контексту
+胆识 | reject: фрагмент 胆识蛊; отдельно — обычное слово «отвага»
+突破 | reject: обычное слово «прорыв/прорваться» — перевод по контексту
+喂养 | reject: обычный глагол «кормить» — перевод по контексту
+大宗师 | accept
+上古荒兽 | accept
+秘境 | accept
+小人 | reject: несколько смыслов (小人物, «подлец», самоуничижение, народ малых людей) — перевод по контексту
+元莲 | accept
+大能 | reject: общее слово «силач, могучий» — перевод по контексту
+无上 | accept
+合炼 | accept
+天外之魔 | accept
+天鹤 | reject: фрагмент 天鹤上人
+异族 | accept
+凡道 | reject: в составе 凡道杀招 и др. задано style.md («смертный»); как 仙道
+中阶 | accept
+大势 | reject: обычное слово («общий ход дел»; фрагмент 各大势力) — перевод по контексту
+地气 | accept
+甲等 | accept
+元海 | accept
+丙等 | accept
+人气 | accept
+高阶 | accept
+主修 | reject: глагол «специализироваться на пути» — перевод по контексту
+初阶 | accept
+十绝体 | accept
+兽潮 | accept
+荒植 | accept
+万兽王 | accept
+窍壁 | accept
+寿元 | accept
+红枣仙元 | accept
+天元宝皇莲 | alias: 天元宝皇莲蛊
+准无上 | accept
+太上家老 | accept
+乙等 | accept
+百兽王 | accept
+意念 | reject: обычное слово «мысль/мысленный приказ» — перевод по контексту; рядом 念头 и 意志
+本源 | accept
+千兽王 | accept
+魔修 | accept
+白荔仙元 | accept
+道主 | accept
+丁等 | accept
+灵泉 | accept
+凡材 | accept
