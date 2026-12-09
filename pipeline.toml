@@ -1,7 +1,7 @@
 # Pipeline config. A pilot variant is a branch that differs only in this file.
 # Paths are relative to this file. The run refuses to start if a role file or style.md is missing.
 batch_hanzi = 7000
-limit_threshold = 90  # percent of the 5-hour or weekly window at which the run waits for the reset
+limit_threshold = 95  # percent of the 5-hour or weekly window at which the run waits for the reset
 plot_limit_tokens = 1500  # карточка plot limit (estimated tokens)
 arbiter_period = 50  # the арбитр runs at the first пачка boundary reaching each multiple of this глава number
 style = "style.md"
