@@ -4,3 +4,4 @@
 0022 | collision | 熊力蛊 — гу медвежьей силы (ru already used for 熊豪蛊)
 0029 | collision | 漠家 — ветвь Мо (ru already used for 漠之分家)
 0035 | alias | 漠颜 — Гуюэ Моянь (suspected alias of 古月漠颜)
+0044 | collision | 金钟蛊 — гу золотого колокола (ru already used for 金钟罩蛊)
