@@ -1,6 +1,6 @@
 # Pipeline config. A pilot variant is a branch that differs only in this file.
 # Paths are relative to this file. The run refuses to start if a role file or style.md is missing.
-batch_hanzi = 3000
+batch_hanzi = 7000
 limit_threshold = 80  # percent of the 5-hour or weekly window at which the run waits for the reset
 plot_limit_tokens = 1500  # карточка plot limit (estimated tokens)
 arbiter_period = 50  # the арбитр runs at the first пачка boundary reaching each multiple of this глава number
@@ -23,13 +23,13 @@ role_file = "roles/chronicler.md"
 
 [steps.plot_shrink]
 model = "gpt-6.2-sol"
-effort = "low"
+effort = "medium"
 role_file = "roles/plot_shrink.md"
 
 # Soft term check and правка (term_check = true by default).
 [steps.pravka]
 model = "gpt-6.2-sol"
-effort = "low"
+effort = "medium"
 role_file = "roles/pravka.md"
 
 # Арбитр and ретроправка: mandatory ([steps.arbiter] missing is a config error unless `arbiter = false` is set at the top).
@@ -42,7 +42,7 @@ role_file = "roles/arbiter.md"
 
 [steps.retropravka]
 model = "gpt-6.2-sol"
-effort = "low"
+effort = "medium"
 role_file = "roles/retropravka.md"
 
 # Рецензент примечаний: runs after the арбитр on the same boundary; off with `note_review = false`.
