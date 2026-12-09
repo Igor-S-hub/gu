@@ -1,3 +1,8 @@
 0059 | collision | 相信蛊 — гу Вера (ru already used for 信念蛊)
 0062 | objection | 古月漠尘 — Гуюэ Мо Бэй — в абзацах пятом и восемьдесят третьем этой главы, по-видимому, ошибочно назван ученик: именно он забирает единственного гу жука-верблюда, а в следующей главе Гуюэ Бо прямо говорит: «而古月漠北选的是黄骆天牛蛊».
 0067 | collision | 王老汉 — старик Ван (ru already used for 王老爷子)
+0087 | alias | 力量 — гу Сила (suspected alias of 力量蛊)
+0087 | alias | 智慧 — гу Мудрость (suspected alias of 智慧蛊)
+0087 | alias | 怀疑 — гу Сомнение (suspected alias of 怀疑蛊)
+0087 | collision | 相信 — гу Вера (ru already used for 信念蛊)
+0087 | alias | 希望 — гу Надежда (suspected alias of 希望蛊)
