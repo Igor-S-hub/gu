@@ -1,0 +1,269 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+TYPES = ("персонаж", "организация", "место", "гу", "приём", "ступень/понятие", "существо",
+         "титул/прозвище", "прочее")
+CURRENT, OBSOLETE = "действующий", "устаревший"
+SEP = " | "
+
+
+class TermbaseError(ValueError):
+    pass
+
+
+@dataclass
+class Entry:
+    zh: str
+    ru: str
+    type: str
+    note: str = ""
+    first: int | None = None
+    aliases: tuple[str, ...] = ()
+    status: str = CURRENT
+
+    def line(self) -> str:
+        return SEP.join([self.zh, self.ru, self.type, self.note, "" if self.first is None else str(self.first),
+                         ",".join(self.aliases), "" if self.status == CURRENT else self.status]).rstrip(" |")
+
+
+# An eighth field is the old `core` flag (gu-pipeline/13): it is read and ignored, and dropped when the line is rewritten.
+def parse_line(raw: str) -> Entry:
+    f = [x.strip() for x in raw.split("|")]
+    if len(f) < 3 or len(f) > 8 or not f[0] or not f[1]:
+        raise TermbaseError(f"bad termbase line: {raw[:80]!r}")
+    f += [""] * (8 - len(f))
+    zh, ru, typ, note, first, aliases, status, core = f
+    if typ not in TYPES:
+        raise TermbaseError(f"unknown type {typ!r}: {raw[:80]!r}")
+    if status not in ("", CURRENT, OBSOLETE) or core not in ("", "core"):
+        raise TermbaseError(f"bad status/core: {raw[:80]!r}")
+    if first and not first.isdigit():
+        raise TermbaseError(f"bad first chapter: {raw[:80]!r}")
+    return Entry(zh, ru, typ, note, int(first) if first else None,
+                 tuple(a.strip() for a in aliases.split(",") if a.strip()), status or CURRENT)
+
+
+class Termbase:
+    def __init__(self, entries: list[Entry] | None = None):
+        self.entries: list[Entry] = list(entries or [])
+
+    @classmethod
+    def load(cls, path: Path | str) -> "Termbase":
+        path = Path(path)
+        if not path.exists():
+            return cls()
+        out = []
+        for n, ln in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if ln.strip() and not ln.lstrip().startswith("#"):
+                try:
+                    out.append(parse_line(ln))
+                except TermbaseError as e:
+                    raise TermbaseError(f"{path}:{n}: {e}") from e
+        seen: dict[str, str] = {}
+        for e in out:
+            for k in (e.zh, *e.aliases):
+                if len(k) < 2:
+                    raise TermbaseError(f"{path}: single-character key {k!r} (entry {e.zh})")
+                if seen.setdefault(k, e.zh) != e.zh:
+                    raise TermbaseError(f"{path}: key {k!r} is shared by {seen[k]} and {e.zh}")
+        return cls(out)
+
+    def keys(self) -> set[str]:
+        return {k for e in self.entries for k in (e.zh, *e.aliases)}
+
+    # A function yielding the current entry of every key occurrence: longest match first, left to right.
+    def matcher(self):
+        index: dict[str, Entry] = {}
+        for e in self.entries:
+            if e.status == CURRENT:
+                for k in (e.zh, *e.aliases):
+                    if len(k) > 1:
+                        index.setdefault(k, e)
+        by_first: dict[str, list[str]] = {}
+        for k in sorted(index, key=len, reverse=True):
+            by_first.setdefault(k[0], []).append(k)
+
+        def hits(text: str):
+            i = 0
+            while i < len(text):
+                k = next((k for k in by_first.get(text[i], ()) if text.startswith(k, i)), None)
+                if k is None:
+                    i += 1
+                    continue
+                yield index[k]
+                i += len(k)
+        return hits
+
+    def find(self, text: str) -> list[Entry]:
+        found: list[Entry] = []
+        for e in self.matcher()(text):
+            if e not in found:
+                found.append(e)
+        return found
+
+    # The ядро comes first, so `style.md` + ядро is a byte-identical prefix for every пачка of a volume.
+    def glossary(self, text: str, core: list[Entry] = ()) -> str:
+        found = [e for e in self.find(text) if not any(e is c for c in core)]
+        lines = [f"{e.zh} — {e.ru}" + (f" — {e.note}" if e.note else "") for e in [*core, *found]]
+        return "<glossary>\n" + "\n".join(lines) + "\n</glossary>\n\n" if lines else ""
+
+
+# The ядро of a volume (gu-pipeline/13): the `size` current entries whose zh or an alias occurs in the most глав
+# of the volume; ties go to the higher total count, then to termbase order. Returns (entry, глав, total).
+def rank_core(tb: Termbase, chapters: list, size: int) -> list[tuple[Entry, int, int]]:
+    hits = tb.matcher()
+    in_chapters: dict[int, int] = {}
+    total: dict[int, int] = {}
+    for ch in chapters:
+        seen = set()
+        for e in hits(ch.title + "\n" + "\n".join(ch.paragraphs)):
+            total[id(e)] = total.get(id(e), 0) + 1
+            seen.add(id(e))
+        for i in seen:
+            in_chapters[i] = in_chapters.get(i, 0) + 1
+    order = {id(e): n for n, e in enumerate(tb.entries)}
+    ranked = sorted((e for e in tb.entries if id(e) in in_chapters),
+                    key=lambda e: (-in_chapters[id(e)], -total[id(e)], order[id(e)]))
+    return [(e, in_chapters[id(e)], total[id(e)]) for e in ranked[:size]]
+
+
+# core.txt: `<volume> | <zh>` per line, written at the first пачка of the volume and kept for the whole volume.
+# A volume with an empty ядро is stored as `<volume> |`, so a term added later in the volume does not enter it.
+CORE_FILE = "core.txt"
+
+
+def read_core(path: Path | str) -> dict[int, list[str]]:
+    path = Path(path)
+    out: dict[int, list[str]] = {}
+    if not path.exists():
+        return out
+    for ln in path.read_text(encoding="utf-8").splitlines():
+        if ln.strip() and not ln.lstrip().startswith("#"):
+            f = [x.strip() for x in ln.split("|")]
+            if len(f) != 2 or not f[0].isdigit():
+                raise TermbaseError(f"{path}: bad ядро line {ln[:80]!r}")
+            out.setdefault(int(f[0]), []).extend([f[1]] if f[1] else [])
+    return out
+
+
+def core_lines(volume: int, entries: list[Entry]) -> str:
+    return "".join(f"{volume}{SEP}{e.zh}\n" for e in entries) or f"{volume} |\n"
+
+
+# The stored ядро of the volume, or a fresh one plus the new core.txt text to commit with the пачка.
+def volume_core(tb: Termbase, path: Path | str, chapters: list, volume: int,
+                size: int) -> tuple[list[Entry], str | None]:
+    path = Path(path)
+    stored = read_core(path)
+    if volume in stored:
+        return resolve_core(tb, stored[volume]), None
+    core = [e for e, _, _ in rank_core(tb, [c for c in chapters if c.volume == volume], size)]
+    old = path.read_text(encoding="utf-8") if path.exists() else ""
+    return core, (old if not old or old.endswith("\n") else old + "\n") + core_lines(volume, core)
+
+
+# A stored zh resolves to its current entry, so an арбитр change of variant reaches the ядро.
+def resolve_core(tb: Termbase, zhs: list[str]) -> list[Entry]:
+    out = []
+    for zh in zhs:
+        e = next((e for e in tb.entries if e.zh == zh and e.status == CURRENT), None)
+        if e is not None:
+            out.append(e)
+    return out
+
+
+def filter_new_terms(terms: list[tuple[str, str, str, str]], original: str, first: int) -> list[Entry]:
+    return [Entry(zh, ru, typ, note, first) for zh, ru, typ, note in terms
+            if len(zh) >= 2 and typ in TYPES and zh in original]
+
+
+# Aliases from the переводчик are merged without the арбитр, like new terms: the first claim is fixed.
+def merge_aliases(tb: Termbase, aliases: list[tuple[str, str]], original: str) -> list[tuple[Entry, Entry]]:
+    changed: list[tuple[Entry, Entry]] = []
+    for alias, zh in aliases:
+        entry = next((e for e in tb.entries if e.status == CURRENT and zh in (e.zh, *e.aliases)), None)
+        if entry is None or len(alias) < 2 or alias not in original or alias in tb.keys():
+            continue
+        before = Entry(**vars(entry))
+        entry.aliases = (*entry.aliases, alias)
+        if not any(after is entry for _, after in changed):
+            changed.append((before, entry))
+    return changed
+
+
+def objection_problem(tb: Termbase, zh: str, ru: str) -> str | None:
+    entry = next((e for e in tb.entries if e.status == CURRENT and zh in (e.zh, *e.aliases)), None)
+    if entry is None:
+        return f"{zh} is not a current termbase key"
+    if ru == entry.ru:
+        return f"proposed ru equals the current one ({ru})"
+    return None
+
+
+# The first variant is fixed. A candidate whose ru is taken by another entry is added and also queued for the арбитр
+# (gu-translation/06): kind `alias` when its zh overlaps a key of that entry, else `collision`. Being a key, it is
+# not queued again from later chapters.
+def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tuple[str, str, str]]]:
+    added, queued = [], []
+    for c in candidates:
+        if c.zh in tb.keys():
+            continue
+        taken = next((e for e in tb.entries if e.ru == c.ru), None)
+        if taken:
+            alias = any(k in c.zh or c.zh in k for k in (taken.zh, *taken.aliases))
+            note = f"suspected alias of {taken.zh}" if alias else f"ru already used for {taken.zh}"
+            queued.append((c.zh, f"{c.zh} — {c.ru} ({note})", "alias" if alias else "collision"))
+        tb.entries.append(c)
+        added.append(c)
+    return added, queued
+
+
+def queue_line(chapter: int, kind: str, text: str) -> str:
+    return SEP.join([f"{chapter:04d}", kind, text.replace("|", "/")])
+
+
+def read_queue(path: Path | str) -> list[tuple[int, str, str]]:
+    path = Path(path)
+    if not path.exists():
+        return []
+    rows = []
+    for ln in path.read_text(encoding="utf-8").splitlines():
+        if ln.strip():
+            f = [x.strip() for x in ln.split("|", 2)]
+            if len(f) < 3 or not f[0].isdigit():
+                raise TermbaseError(f"{path}: bad queue line {ln[:80]!r}")
+            rows.append((int(f[0]), f[1], f[2]))
+    return rows
+
+
+def supersede(tb: Termbase, zh: str, new_ru: str) -> tuple[Entry, Entry, Entry] | None:
+    old = next((e for e in tb.entries if e.zh == zh and e.status == CURRENT), None)
+    if old is None:
+        return None
+    before = Entry(**vars(old))
+    new = Entry(old.zh, new_ru, old.type, old.note, old.first, old.aliases, CURRENT)
+    old.status = OBSOLETE
+    tb.entries.append(new)
+    return before, old, new
+
+
+# In place, so comments and hand edits elsewhere in the file survive.
+def replace_line(text: str, before: Entry, after: Entry) -> str:
+    out, hit = [], False
+    for ln in text.splitlines():
+        if not hit and ln.strip() and not ln.lstrip().startswith("#"):
+            try:
+                if parse_line(ln) == before:
+                    ln, hit = after.line(), True
+            except TermbaseError:
+                pass
+        out.append(ln)
+    if not hit:
+        raise TermbaseError(f"line of {before.zh} not found in the termbase file")
+    return "\n".join(out) + "\n"
+
+
+def rewrite_text(text: str, before: Entry, old: Entry, new: Entry) -> str:
+    return replace_line(text, before, old) + new.line() + "\n"

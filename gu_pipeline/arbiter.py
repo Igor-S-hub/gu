@@ -1,0 +1,271 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import checks, common, engine, ledger, mechanics, mirror, prompt, termbase
+from .common import QUEUE_FILE, TERMBASE_FILE, HardStop, flag, out_path
+from .config import Config
+from .corpus import Chapter
+
+ARBITER_DIR = "arbiter"
+MAX_EXCERPTS = 3
+MAX_TAKEN_EXCERPTS = 2
+_TAKEN = re.compile(r"\((?:suspected alias of|ru already used for) (.+)\)\s*$")
+_FOOTNOTE_DEF = re.compile(r"\[\^\d+\]:")
+_MARKS = re.compile(r"\[\^\d+\]")
+_ZH = re.compile(r"^\s*([㐀-鿿豈-﫿]{2,})")
+
+
+class ArbiterError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Decision:
+    id: int
+    kind: str  # "keep" | "change"
+    zh: str = ""
+    ru: str = ""
+
+
+def report_path(boundary: int) -> str:
+    return f"{ARBITER_DIR}/{boundary:04d}.md"
+
+
+def missing_boundaries(root: Path, period: int, done_upto: int) -> list[int]:
+    return common.missing_boundaries(root, period, done_upto, report_path)
+
+
+_ANSWER = re.compile(r"\A\s*<decisions>\n(.*?)</decisions>\s*<log>\n(.*?)</log>\s*\Z", re.S)
+
+
+def parse_answer(text: str | None, ids: set[int]) -> tuple[list[Decision], str]:
+    m = _ANSWER.match(text or "")
+    if not m or not m.group(2).strip():
+        raise ArbiterError("answer is not in <decisions>/<log> form or the log is empty")
+    out: list[Decision] = []
+    for ln in m.group(1).splitlines():
+        if not ln.strip():
+            continue
+        f = [x.strip() for x in ln.split("|")]
+        if not f[0].isdigit() or int(f[0]) not in ids or any(d.id == int(f[0]) for d in out):
+            raise ArbiterError(f"bad decision id in {ln[:60]!r}")
+        if f[1:] == ["keep"]:
+            out.append(Decision(int(f[0]), "keep"))
+        elif len(f) == 4 and f[1] == "change" and f[2] and f[3]:
+            out.append(Decision(int(f[0]), "change", f[2], f[3]))
+        else:
+            raise ArbiterError(f"bad decision line {ln[:60]!r}")
+    return out, m.group(2).strip()
+
+
+def split_translation(text: str) -> tuple[str, list[str], list[str]]:
+    blocks = text.strip().split("\n\n")
+    return (blocks[0], [b for b in blocks[1:] if not _FOOTNOTE_DEF.match(b)],
+            [b for b in blocks[1:] if _FOOTNOTE_DEF.match(b)])
+
+
+def _translation_body(root: Path, ch: Chapter) -> list[str]:
+    path = out_path(root, ch)
+    if not path.exists():
+        return []
+    body = split_translation(path.read_text(encoding="utf-8"))[1]
+    return body if len(body) == len(ch.paragraphs) else []
+
+
+def _zh(text: str, tb: termbase.Termbase) -> str | None:
+    m = _ZH.match(text)
+    if m:
+        return m.group(1)
+    return next(iter(sorted((k for k in tb.keys() if k in text), key=len, reverse=True)), None)
+
+
+def _keys(tb: termbase.Termbase, zh: str) -> list[str]:
+    return [k for k in dict.fromkeys([zh, *(a for e in tb.entries if e.zh == zh for a in e.aliases)]) if len(k) > 1]
+
+
+def _line(e: termbase.Entry) -> str:
+    return " — ".join([e.zh, e.ru, e.type, *([e.note] if e.note else [])]) + (
+        "" if e.status == termbase.CURRENT else f" ({e.status})")
+
+
+def _excerpts(ch: Chapter, root: Path, keys: list[str], skip: tuple[str, ...] | list[str] = ()) -> list[tuple[int, str, str]]:
+    hits = [n for n, p in enumerate(ch.paragraphs, 1) if any(k in p for k in keys) and not any(k in p for k in skip)]
+    body = _translation_body(root, ch) if hits else []
+    return [(n, ch.paragraphs[n - 1], body[n - 1] if body else "") for n in hits]
+
+
+# X of an alias or collision: its entry and the first translated chapter where X occurs without the item's zh,
+# so that the арбитр can compare the two referents.
+def _taken(text: str, zh: str, tb: termbase.Termbase, chapters: list[Chapter], root: Path) -> dict | None:
+    m = _TAKEN.search(text)
+    entry = m and next(iter(sorted((e for e in tb.entries if e.zh == m.group(1)),
+                                   key=lambda e: e.status != termbase.CURRENT)), None)
+    if not entry:
+        return None
+    keys, skip = _keys(tb, entry.zh), _keys(tb, zh)
+    for ch in chapters:
+        found = _excerpts(ch, root, keys, skip)
+        if found and found[0][2]:
+            return {"line": _line(entry), "zh": entry.zh, "chapter": ch.global_number,
+                    "excerpts": found[:MAX_TAKEN_EXCERPTS]}
+    return {"line": _line(entry), "zh": entry.zh, "chapter": None, "excerpts": []}
+
+
+def _item(i: int, q: tuple[int, str, str], tb: termbase.Termbase, chapters: list[Chapter], root: Path) -> dict:
+    gid, kind, text = q
+    zh, ch = _zh(text, tb), next((c for c in chapters if c.global_number == gid), None)
+    excerpts = _excerpts(ch, root, _keys(tb, zh)) if zh and ch else []
+    return {"id": i, "chapter": gid, "kind": kind, "text": text, "excerpts": excerpts[:MAX_EXCERPTS],
+            "current": [_line(e) for e in tb.entries
+                        if e.status == termbase.CURRENT and zh and (zh == e.zh or zh in e.aliases)],
+            "taken": _taken(text, zh, tb, chapters, root) if zh and kind in ("alias", "collision") else None}
+
+
+def _ask(cfg: Config, root: Path, message: str, ids: set[int], step_call, boundary: int):
+    return common.ask_twice("arbiter", cfg, root, message, ids, step_call, boundary, parse_answer, ArbiterError)
+
+
+def _reject(d: Decision, tb: termbase.Termbase, done: set[str]) -> str | None:
+    cur = next((e for e in tb.entries if e.zh == d.zh and e.status == termbase.CURRENT), None)
+    if cur is None:
+        return f"термин {d.zh} не найден среди действующих записей термбазы"
+    if d.zh in done:
+        return f"термин {d.zh} уже менялся в этом запуске"
+    if "|" in d.ru or d.ru == cur.ru:
+        return f"неподходящий вариант {d.ru!r}"
+    if any(e.ru == d.ru and e.status == termbase.CURRENT for e in tb.entries):
+        return f"вариант {d.ru!r} уже занят другой записью"
+    return None
+
+
+# Any doubt about the answer ignores it whole.
+def _fixed_paragraphs(res: engine.Result, asked: set[int], body: list[str]) -> dict[int, str] | None:
+    if res.failure or res.text is None:
+        return None
+    if not res.text.strip():  # no paragraph to fix had the old variant
+        return {}
+    try:
+        fixed = mirror.parse_paragraphs(res.text)
+    except mirror.ParseError:
+        return None
+    if not set(fixed) <= asked or any(checks.CJK.search(t) for t in fixed.values()):
+        return None
+    if any(_MARKS.findall(t) != _MARKS.findall(body[n - 1]) for n, t in fixed.items()):
+        return None
+    return {n: mechanics._yo(t) for n, t in fixed.items()}
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?\u2026])\s+")
+
+
+def _sentences(paragraph: str) -> list[str]:
+    return [x for x in _SENTENCE_END.split(paragraph) if x.strip()]
+
+
+def _only_term_sentences(before: str, after: str, old_ru: str) -> bool:
+    kept = set(_sentences(after))
+    term = checks._lemma_seq(old_ru)
+    return all(checks._contains(checks._lemma_seq(s), term) for s in _sentences(before) if s not in kept)
+
+
+def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termbase, old: termbase.Entry,
+           new: termbase.Entry, style: str, step_call, contents: dict[str, str], boundary: int,
+           ) -> tuple[list[dict], list[str]]:
+    step = cfg.steps["retropravka"]
+    keys = _keys(tb, new.zh)
+    flags: list[dict] = []
+    lines: list[str] = []
+    stored = termbase.read_core(root / termbase.CORE_FILE)  # each глава gets the ядро of its volume
+    for ch in chapters:
+        path = out_path(root, ch)
+        bad = [n for n, p in enumerate(ch.paragraphs, 1) if any(k in p for k in keys)]
+        if not bad or not path.exists():
+            continue
+        rel = str(path.relative_to(root))
+        text = contents.get(rel) or path.read_text(encoding="utf-8")
+        heading, body, notes = split_translation(text)
+        if len(body) != len(ch.paragraphs):
+            flags.append(flag("retropravka", ch.global_number, None, "translation paragraphs do not match the оригинал"))
+            continue
+        inv = engine.build_invocation("retropravka", step.role_file, step.model, step.effort,
+                                      prompt.retropravka(style, tb, ch, body, new.zh, old.ru, new.ru, bad,
+                                                         termbase.resolve_core(tb, stored.get(ch.volume, []))),
+                                      cwd=root)
+        res = step_call(inv, {"chapter": ch.global_number, "boundary": boundary})
+        ledger.step_line("retropravka", res)
+        fixed = _fixed_paragraphs(res, set(bad), body)
+        if fixed is None:
+            flags.append(flag("retropravka", ch.global_number, None, f"answer unusable, {old.ru} not replaced"))
+        else:
+            for n in sorted(fixed):  # only sentences with the term may change
+                if not _only_term_sentences(body[n - 1], fixed[n], old.ru):
+                    flags.append(flag("retropravka", ch.global_number, n,
+                                      f"change rejected: touches sentences without {old.ru}: {fixed[n]}"))
+                    del fixed[n]
+            body = [fixed.get(n, t) for n, t in enumerate(body, 1)]
+            fixed_text = "\n\n".join([heading, *body, *notes]) + "\n"
+            if fixed_text != text:
+                contents[rel] = fixed_text
+        lines.append(f"  - глава №{ch.global_number}: абзацы {', '.join(map(str, bad))}"
+                     + ("" if fixed is not None else " (ответ не принят)"))
+        # the term check confirms the old variant is gone (always, whatever `term_check` says)
+        parsed = mirror.ParsedChapter(ch.global_number, "", list(enumerate(body, 1)))
+        for f in checks.soft(parsed, ch, tb, terms=True):
+            m = re.match(r"\[(\d+)\]\s*(.*)", f.detail, re.S)
+            if f.check == "term_obsolete" and m and m.group(2).startswith(f"{old.ru} →"):
+                flags.append(flag("term_obsolete", ch.global_number, int(m.group(1)), m.group(2)))
+        # footnotes are outside the ретроправка: a leftover there is only flagged
+        flags += [flag("term_obsolete", ch.global_number, None, f"{old.ru} → {new.ru} in footnote: {note}")
+                  for note in notes if checks.obsolete_in(note, old.ru, tb)]
+    return flags, lines
+
+
+def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int, step_call, style: str) -> None:
+    try:
+        tb = termbase.Termbase.load(root / TERMBASE_FILE)
+        queue = termbase.read_queue(root / QUEUE_FILE)
+    except termbase.TermbaseError as e:
+        raise HardStop(f"termbase: {e}") from e
+    contents: dict[str, str] = {}
+    report = [f"# Арбитр, граница {boundary:04d}", "", f"Очередь: {len(queue)}", ""]
+    decisions: dict[int, Decision] = {}
+    log, sid = "очередь пуста, вызова арбитра не было", None
+    if queue:
+        ordered = sorted(chapters, key=lambda c: c.global_number)
+        items = [_item(i, q, tb, ordered, root) for i, q in enumerate(queue, 1)]
+        found, log, sid = _ask(cfg, root, prompt.arbiter(style, items), {it["id"] for it in items}, step_call, boundary)
+        decisions = {d.id: d for d in found}
+        contents[QUEUE_FILE] = ""
+    flags: list[dict] = []
+    done: set[str] = set()
+    try:
+        tb_text = (root / TERMBASE_FILE).read_text(encoding="utf-8") if (root / TERMBASE_FILE).exists() else ""
+        report += ["## Решения", ""]
+        for i, (gid, kind, text) in enumerate(queue, 1):
+            d, label = decisions.get(i), f"- №{i} (глава {gid:04d}, {kind}): "
+            if d is None or d.kind == "keep":
+                report.append(label + ("оставлено" if d else "оставлено (решения нет, по умолчанию)"))
+                continue
+            why = _reject(d, tb, done)
+            if why:
+                report.append(label + f"отклонено: {why}")
+                continue
+            before, old, new = termbase.supersede(tb, d.zh, d.ru)
+            done.add(d.zh)
+            tb_text = termbase.rewrite_text(tb_text, before, old, new)
+            contents[TERMBASE_FILE] = tb_text
+            report.append(label + f"изменено: {d.zh}: {old.ru} -> {new.ru}")
+            f, lines = _retro(cfg, chapters, root, tb, old, new, style, step_call, contents, boundary)
+            flags += f
+            report += ["  Ретроправка:", *(lines or ["  - глав с термином нет"])]
+    except termbase.TermbaseError as e:
+        raise HardStop(f"termbase: {e}", sid) from e
+    report += ["", "## Журнал арбитра", "", log, ""]
+    report += common.flags_report(flags)
+    contents[report_path(boundary)] = "\n".join(report)
+    common.commit_files(root, contents, f"arbiter: boundary {boundary:04d}, {len(queue)} items, {len(done)} changes", sid)
+    print(f"Арбитр {boundary:04d}: очередь {len(queue)}, изменений {len(done)}, флагов {len(flags)}")
+    common.emit_flags(root, flags, sid)
