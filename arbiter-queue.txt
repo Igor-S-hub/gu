@@ -2,3 +2,4 @@
 0020 | collision | 方家支脉 — ветвь Фан (ru already used for 方之一脉)
 0021 | collision | 赤之分家 — ветвь Чи (ru already used for 赤脉)
 0022 | collision | 熊力蛊 — гу медвежьей силы (ru already used for 熊豪蛊)
+0029 | collision | 漠家 — ветвь Мо (ru already used for 漠之分家)
