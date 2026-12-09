@@ -37,6 +37,7 @@ class Config:
     plot_limit_tokens: int = 1500  # карточка plot limit in estimated tokens
     arbiter_period: int = 50  # the арбитр runs at the first пачка boundary reaching each multiple
     note_review: bool = True  # switch for the рецензент примечаний (it also needs [steps.note_reviewer])
+    core_size: int = 15  # entries in the ядро of a volume
 
     @property
     def arbiter_enabled(self) -> bool:
@@ -87,5 +88,8 @@ def load(path: Path | str = "pipeline.toml") -> Config:
     period = int(raw.get("arbiter_period", 50))
     if period < 1:
         raise ConfigError(f"config {path}: arbiter_period must be positive")
+    core_size = int(raw.get("core_size", 15))
+    if core_size < 0:
+        raise ConfigError(f"config {path}: core_size must not be negative")
     return Config(batch_hanzi, style, steps, float(raw.get("limit_threshold", 80)), term_check,
-                  int(raw.get("plot_limit_tokens", 1500)), period, bool(raw.get("note_review", True)))
+                  int(raw.get("plot_limit_tokens", 1500)), period, bool(raw.get("note_review", True)), core_size)

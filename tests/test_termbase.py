@@ -21,13 +21,21 @@ def test_missing_file_is_empty(tmp_path):
 
 def test_file_roundtrip_with_comments(tmp_path):
     p = tmp_path / "t.txt"
-    p.write_text("# comment\n\n方源 | Фан Юань | персонаж | муж. | 1 | 源哥,小源 | действующий | core\n"
+    p.write_text("# comment\n\n方源 | Фан Юань | персонаж | муж. | 1 | 源哥,小源 | действующий\n"
                  "蛊虫 | гу | гу\n", encoding="utf-8")
     t = Termbase.load(p)
     e = t.entries[0]
-    assert (e.zh, e.ru, e.first, e.aliases, e.core) == ("方源", "Фан Юань", 1, ("源哥", "小源"), True)
-    assert t.entries[1].status == "действующий" and not t.entries[1].core
+    assert (e.zh, e.ru, e.first, e.aliases) == ("方源", "Фан Юань", 1, ("源哥", "小源"))
+    assert t.entries[1].status == "действующий"
     assert termbase.parse_line(e.line()) == e
+
+
+def test_old_core_field_is_read_and_dropped_on_rewrite():
+    old = "方源 | Фан Юань | персонаж | | | | | core"
+    e = termbase.parse_line(old)
+    assert e == termbase.parse_line("方源 | Фан Юань | персонаж") and e.line() == "方源 | Фан Юань | персонаж"
+    after = Entry(**{**vars(e), "aliases": ("源哥",)})
+    assert termbase.replace_line(old + "\n", e, after) == "方源 | Фан Юань | персонаж |  |  | 源哥\n"
 
 
 def test_bad_line_names_file_and_line(tmp_path):
@@ -46,9 +54,9 @@ def test_find_longest_first_no_single_char_and_aliases():
 
 
 def test_glossary_core_first_note_only_when_present_no_metadata():
-    t = tb("方源 | Фан Юань | персонаж | | 1 | 源哥 | действующий | core",
+    t = tb("方源 | Фан Юань | персонаж | | 1 | 源哥 | действующий",
            "春秋蝉 | Цикада | гу | запасная жизнь | 5", "月光蛊 | Лунный гу | гу")
-    g = t.glossary("月光蛊 and 春秋蝉 and 方源")
+    g = t.glossary("月光蛊 and 春秋蝉 and 方源", [t.entries[0]])
     assert g == "<glossary>\n方源 — Фан Юань\n月光蛊 — Лунный гу\n春秋蝉 — Цикада — запасная жизнь\n</glossary>\n\n"
     assert "персонаж" not in g and "源哥" not in g and "действующий" not in g
     assert Termbase().glossary("春秋蝉") == ""
@@ -78,7 +86,7 @@ def test_merge_first_variant_fixed_and_collision():
 
 def test_prompt_glossary_between_style_and_chapters():
     chs = chapters()[:1]
-    msg = prompt.translator("STYLE", chs, None, tb("标题 | Заг | прочее | | | | | core"))
+    msg = prompt.translator("STYLE", chs, None, tb("标题 | Заг | прочее"))
     assert msg.index("STYLE") < msg.index("<glossary>") < msg.index('<chapter id="0001">')
     assert "标题 — Заг\n" in msg
 

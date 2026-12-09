@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import config, corpus, runner
+from . import common, config, corpus, runner, termbase
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -24,6 +24,11 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--original", default="original")
     pr.add_argument("--root", default=".")
     pr.add_argument("--out", help="output directory (default: <root>/probe-output)")
+    co = sub.add_parser("core", help="print the ядро of a volume in Russian for the human's veto")
+    co.add_argument("volume", type=int)
+    co.add_argument("--config", default="pipeline.toml")
+    co.add_argument("--original", default="original")
+    co.add_argument("--root", default=".")
     rc = sub.add_parser("rank-candidates", help="rank term candidates over the whole оригинал into a text file")
     rc.add_argument("--original", default="original")
     rc.add_argument("--out", default="termbase-candidates.txt")
@@ -73,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"config error: {e}", file=sys.stderr)
         return 2
     chapters = corpus.load(args.original)
+    if args.cmd == "core":
+        return _core(cfg, chapters, Path(args.root), args.volume)
     if args.cmd == "probe":
         try:
             vol, n = (int(x) for x in args.target.split("/"))
@@ -89,6 +96,34 @@ def main(argv: list[str] | None = None) -> int:
                    dry_run=args.dry_run)
     except runner.HardStop:
         return 1
+    return 0
+
+
+# A veto before the volume starts is a hand edit of the термбаза; after глав are translated it is a variant
+# change through the арбитр path.
+def _core(cfg: config.Config, chapters: list[corpus.Chapter], root: Path, volume: int) -> int:
+    vol = [c for c in chapters if c.volume == volume]
+    if not vol:
+        print(f"нет тома {volume}", file=sys.stderr)
+        return 2
+    try:
+        tb = termbase.Termbase.load(root / common.TERMBASE_FILE)
+        stored = termbase.read_core(root / termbase.CORE_FILE).get(volume)
+    except termbase.TermbaseError as e:
+        print(f"termbase: {e}", file=sys.stderr)
+        return 2
+    ranked = termbase.rank_core(tb, vol, len(tb.entries))
+    counts = {id(e): n for e, n, _ in ranked}
+    if stored is None:
+        core = [e for e, _, _ in ranked[:cfg.core_size]]
+        print(f"Ядро тома {volume} ({len(core)} из core_size = {cfg.core_size}), будет закреплено первой пачкой тома.")
+    else:
+        core = termbase.resolve_core(tb, stored)
+        print(f"Ядро тома {volume} ({len(core)}), закреплено в {termbase.CORE_FILE}; "
+              "менять вариант теперь только через арбитра.")
+    print("zh — ru — тип — примечание — в скольких главах тома")
+    for e in core:
+        print(f"{e.zh} — {e.ru} — {e.type} — {e.note} — {counts.get(id(e), 0)}")
     return 0
 
 

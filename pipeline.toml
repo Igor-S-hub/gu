@@ -5,6 +5,7 @@ limit_threshold = 80  # percent of the 5-hour or weekly window at which the run 
 plot_limit_tokens = 1500  # карточка plot limit (estimated tokens)
 arbiter_period = 50  # the арбитр runs at the first пачка boundary reaching each multiple of this глава number
 style = "style.md"
+core_size = 15  # ядро of a volume: the entries in the most глав of the volume, fixed at its first пачка (core.txt)
 note_review = true  # рецензент примечаний at the арбитр boundary (needs [steps.note_reviewer])
 
 [steps.translator]

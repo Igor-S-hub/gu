@@ -47,7 +47,7 @@ def _log_stop(e: HardStop, flags_path: Path | None = None, batch: list[Chapter] 
         ledger.record_flags(flags_path, batch or [], flags, e.session_id)
 
 
-USER_FILES = (TERMBASE_FILE, QUEUE_FILE, card.PLOT_FILE, card.CHARACTERS_FILE)  # hand edits live here
+USER_FILES = (TERMBASE_FILE, QUEUE_FILE, card.PLOT_FILE, card.CHARACTERS_FILE, termbase.CORE_FILE)  # hand edits live here
 
 
 # Uncommitted translation files are drafts of a killed run and are thrown away. The термбаза, queue and карточка
@@ -56,7 +56,7 @@ def _discard_drafts(root: Path) -> list[str]:
     dirty = subprocess.run(["git", "status", "--porcelain", "--", *USER_FILES], cwd=root,
                            capture_output=True, text=True).stdout.strip()
     if dirty:
-        raise HardStop("uncommitted changes in the термбаза, queue or карточка files, commit or revert your edits "
+        raise HardStop("uncommitted changes in the термбаза, ядро, queue or карточка files, commit or revert your edits "
                        f"before running:\n{dirty[:500]}")
     out = subprocess.run(["git", "status", "--porcelain", "-z", "-uall", "--", OUT_DIR], cwd=root,
                          capture_output=True, text=True).stdout
@@ -127,10 +127,12 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
             break
         ledger.batch_line(batch)
         if dry_run:
+            terms = _load_termbase(root)
             inv = engine.build_invocation(
                 "translator", step.role_file, step.model, step.effort,
-                prompt.translator(style, batch, _previous(chapters, batch[0], root), _load_termbase(root),
-                                  _load_card(cfg, root)), cwd=root)
+                prompt.translator(style, batch, _previous(chapters, batch[0], root), terms,
+                                  _load_card(cfg, root), _core(cfg, chapters, root, terms, batch[0].volume)[0]),
+                cwd=root)
             _dry_run_batch(cfg, root, usage_path, batch, inv)
             done += len(batch)
             continue
@@ -144,14 +146,16 @@ def _translate_batch(cfg: Config, chapters: list[Chapter], batch: list[Chapter],
                      step_call) -> None:
     terms = _load_termbase(root)  # re-read every пачка: hand edits are picked up
     card_now = _load_card(cfg, root)
+    core, core_text = _core(cfg, chapters, root, terms, batch[0].volume)
     inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
-                                  prompt.translator(style, batch, _previous(chapters, batch[0], root), terms, card_now),
-                                  cwd=root)
+                                  prompt.translator(style, batch, _previous(chapters, batch[0], root), terms, card_now,
+                                                    core), cwd=root)
     res = step_call(inv, {"batch": [c.global_number for c in batch]})
     ledger.step_line("translator", res)
     try:
         _accept(batch, res, root, terms,
-                soft=lambda parsed: _soft_pass(cfg, batch, parsed, terms, root, style, step_call),
+                soft=lambda parsed: _soft_pass(cfg, batch, parsed, terms, root, style, step_call, core),
+                core_text=core_text,
                 chronicle=(lambda parsed: _chronicle(cfg, batch, parsed, card_now, root, step_call)) if card_now else None)
     except HardStop as e:
         _log_stop(e, root / "flags.jsonl", batch)
@@ -172,15 +176,17 @@ def probe(cfg: Config, chapters: list[Chapter], root: Path | str, volume: int, n
         raise HardStop(f"probe: no глава {volume}/{number}")
     step_call = lambda inv, extra: _call_step(call, inv, usage_path, {**extra, "probe": True}, cfg, limits, sleep, clock)
     batch, terms = [ch], _load_termbase(root)
+    core = _core(cfg, chapters, root, terms, volume)[0]  # not stored: a probe changes no state
     ledger.batch_line(batch)
 
     def work():
         inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
-                                      prompt.translator(style, batch, _previous(chapters, ch, root), terms, card.Card()),
-                                      cwd=root)
+                                      prompt.translator(style, batch, _previous(chapters, ch, root), terms, card.Card(),
+                                                        core), cwd=root)
         res = step_call(inv, {"batch": [ch.global_number]})
         ledger.step_line("translator", res)
-        parsed, flags = _validate(batch, res, soft=lambda p: _soft_pass(cfg, batch, p, terms, root, style, step_call))
+        parsed, flags = _validate(batch, res,
+                                  soft=lambda p: _soft_pass(cfg, batch, p, terms, root, style, step_call, core))
         return res, parsed, flags
     try:
         res, parsed, flags = _redo_on_limit(work)
@@ -285,6 +291,14 @@ def _load_termbase(root: Path) -> termbase.Termbase:
         return termbase.Termbase.load(root / TERMBASE_FILE)
     except termbase.TermbaseError as e:
         raise HardStop(f"termbase: {e}") from e
+
+
+def _core(cfg: Config, chapters: list[Chapter], root: Path, terms: termbase.Termbase,
+          volume: int) -> tuple[list[termbase.Entry], str | None]:
+    try:
+        return termbase.volume_core(terms, root / termbase.CORE_FILE, chapters, volume, cfg.core_size)
+    except termbase.TermbaseError as e:
+        raise HardStop(f"ядро: {e}") from e
 
 
 def _load_card(cfg: Config, root: Path) -> card.Card | None:
@@ -405,7 +419,7 @@ def _apply_pravka(res: engine.Result, parsed: mirror.ParsedChapter, asked: set[i
 
 
 def _soft_pass(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChapter], terms: termbase.Termbase,
-               root: Path, style: str, step_call) -> list[dict]:
+               root: Path, style: str, step_call, core: list[termbase.Entry] = ()) -> list[dict]:
     by_id = {c.global_number: c for c in batch}
     flags: list[dict] = []
     for p in parsed:
@@ -415,7 +429,7 @@ def _soft_pass(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
         if remarks:
             step = cfg.steps["pravka"]
             inv = engine.build_invocation("pravka", step.role_file, step.model, step.effort,
-                                          prompt.pravka(style, terms, ch, p, remarks), cwd=root)
+                                          prompt.pravka(style, terms, ch, p, remarks, core), cwd=root)
             res = step_call(inv, {"chapter": ch.global_number})
             ledger.step_line("pravka", res)
             if _apply_pravka(res, p, {n for n, _ in remarks}):
@@ -443,7 +457,7 @@ def _validate(batch: list[Chapter], res: engine.Result, soft=None) -> tuple[list
 
 
 def _accept(batch: list[Chapter], res: engine.Result, root: Path, terms: termbase.Termbase | None = None,
-            soft=None, chronicle=None) -> None:
+            soft=None, chronicle=None, core_text: str | None = None) -> None:
     sid = res.session_id
     parsed, soft_flags = _validate(batch, res, soft)
     new_card = None
@@ -460,6 +474,8 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, terms: termbas
         e.flags = soft_flags + e.flags
         raise
     soft_flags += term_flags
+    if core_text is not None:  # the ядро of the volume is fixed by the commit of its first пачка
+        term_files[termbase.CORE_FILE] = core_text
     if soft_flags:  # before the commit, so a crash in between keeps them; they never go into the md
         ledger.record_flags(root / "flags.jsonl", batch, soft_flags, sid)
         for each in soft_flags:
@@ -469,7 +485,7 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, terms: termbas
     msg = f"translate: volume {a.volume}, glavy {a.number}-{b.number} (#{a.global_number}-{b.global_number})"
     tmp = Path(tempfile.mkdtemp(prefix=".pipeline-tmp-", dir=root))
     placed: list[Path] = []
-    saved = {f: (root / f).read_bytes() if (root / f).exists() else None for f in (TERMBASE_FILE, QUEUE_FILE, card.PLOT_FILE, card.CHARACTERS_FILE)}
+    saved = {f: (root / f).read_bytes() if (root / f).exists() else None for f in USER_FILES}
     try:
         drafts = []
         for ch in batch:

@@ -7,7 +7,6 @@ expense arithmetic) is done here, the judgement by the models.
 """
 from __future__ import annotations
 
-import dataclasses
 import json
 import re
 import subprocess
@@ -77,8 +76,7 @@ def pack(chapters: list[Chapter], roots: list[Path], selected: list[int], out: P
     out.mkdir(parents=True, exist_ok=True)
     errors: list[str] = []
     for label, root in zip(LABELS, roots):
-        tb = termbase.Termbase([dataclasses.replace(e, core=False)
-                                for e in termbase.Termbase.load(root / common.TERMBASE_FILE).entries])
+        tb = termbase.Termbase.load(root / common.TERMBASE_FILE)
         flags = [f for f in _jsonl(root / "flags.jsonl") if f.get("check") in TERM_CHECKS]
         (out / label).mkdir(exist_ok=True)
         for g in selected:
@@ -104,7 +102,7 @@ def _render(ch: Chapter, title: str, paras: list[str], notes: list[str], tb: ter
             flags: list[dict]) -> str:
     out = [f'<chapter id="{ch.global_number:04d}" volume="{ch.volume}" number="{ch.number}" '
            f'paragraphs="{len(paras)}">']
-    entries = tb.find("\n".join([ch.title, *ch.paragraphs]))  # core flags cleared by pack: entries in the глава only
+    entries = tb.find("\n".join([ch.title, *ch.paragraphs]))  # entries in the глава only
     out.append("<terms>\n" + "".join(f"{e.zh} — {e.ru} — {e.type}" + (f" — {e.note}" if e.note else "") + "\n"
                                      for e in entries) + "</terms>")
     if flags:

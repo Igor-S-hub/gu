@@ -10,10 +10,12 @@ A command `core <volume>` prints the ядро of that volume for the human's vet
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The `core` field is gone from the format; a file that still has it loads (the field is ignored) or the migration is stated.
-- [ ] The ядро is the same for every пачка of a volume, and the message prefix up to the found terms is byte-identical across those пачки.
-- [ ] `core <volume>` prints the Russian veto list.
-- [ ] `core_size` is in `pipeline.toml`.
-- [ ] The spec and gu-pipeline/06 are updated.
+- [x] The `core` field is gone from the format; a file that still has it loads (the field is ignored) or the migration is stated.
+- [x] The ядро is the same for every пачка of a volume, and the message prefix up to the found terms is byte-identical across those пачки.
+- [x] `core <volume>` prints the Russian veto list.
+- [x] `core_size` is in `pipeline.toml`.
+- [x] The spec and gu-pipeline/06 are updated.
+
+Implemented in `gu_pipeline/termbase.py` (`rank_core`, `volume_core`, `read_core`, `resolve_core`; `glossary(text, core)`), wired into `runner` (переводчик, правка, probe, dry run) and `arbiter._retro` (ретроправка gets the ядро of each глава's volume). The ядро is stored as zh in `core.txt` (`volume | zh`), written in the commit of the volume's first пачка and listed with the hand-edit files checked at startup; a stored zh resolves to its current entry, so an арбитр change of variant reaches the ядро. An empty ядро is stored too (`volume |`), so a term added later in the volume does not enter it. The prefix is byte-identical while the ядро entries are unchanged; an арбитр change of a ядро variant mid-volume changes it (accepted by the veto path). No translated volume predates this change, so there is no migration of `core.txt`. Old `termbase.txt` lines with the `core` field load; the field is dropped when the line is rewritten. `gu_pipeline core <volume>` prints the stored ядро, or the one the first пачка would fix. Tests: `tests/test_core.py`.

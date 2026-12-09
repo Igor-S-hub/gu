@@ -22,7 +22,7 @@ The human starts one command and can stop or kill it at any time. The next start
 4. As the human, I want a пачка to contain at least one глава even if it exceeds the budget, so that the longest глава (5904 hanzi) never blocks the run.
 5. As the human, I want the pipeline config (model and effort per step, `batch_hanzi`, limit threshold, plot size limit, arbiter period) in a file in the repo, so that each pilot variant is just a branch with a different config.
 6. As the human, I want effort above medium to be rejected by the config loader, so that the "change the model, not the effort" decision is enforced.
-7. As the human, I want the stable part of the prompt (`style.md`, the core of the термбаза) placed first and the per-пачка data after it, so that the cache prefix is reused between calls.
+7. As the human, I want the stable part of the prompt (`style.md`, the ядро of the volume) placed first and the per-пачка data after it, so that the cache prefix is reused between calls.
 8. As the human, I want the переводчик prompt to contain the plot part of the карточка, the character rows for characters found in the пачка, the `<glossary>` with terms found in the пачка, the tail of the previous глава (2 last paragraphs of original and translation) and the глав in mirror form, so that the model gets exactly the context decided in tickets 02/05/09.
 9. As the human, I want terms and character names found by longest-match over zh keys and aliases, without single-character keys, so that short keys don't produce false hits.
 10. As the human, I want `<glossary>` lines rendered as `zh — ru`, with a note only where the термбаза entry has one, so that the prompt stays short.
@@ -93,7 +93,7 @@ The human starts one command and can stop or kill it at any time. The next start
 - **Mechanics.** ё→е, title, `[n]` removal, footnote cleanup and renumbering, `<new_terms>` filtering, file layout.
 - **Termbase.**
   - Store: entry fields are zh, ru, type, note, first-chapter, aliases, status (`действующий`/`устаревший`). Types are fixed: персонаж, организация, место, гу, приём, ступень/понятие, существо, титул/прозвище, прочее.
-  - Core flag: marks the 10–20 terms that go into every prompt.
+  - Ядро (gu-pipeline/13): computed per volume by the script, not flagged in the file: the `core_size` current entries (`pipeline.toml`, default 15) whose zh or an alias occurs in the most глав of the volume, ties to the higher total count. Fixed at the first пачка of the volume in `core.txt` (`volume | zh`, committed with that пачка) and used by every пачка of the volume, so `style.md` + ядро is a byte-identical cache prefix. `gu_pipeline core <volume>` prints it in Russian for the human's veto (a hand edit of the термбаза before the volume starts; after that a variant change through the арбитр).
   - Lookup: longest-match, no single-character keys.
   - Merge: only on acceptance.
   - Arbiter queue: objections, ru collisions, suspected aliases.
@@ -157,7 +157,7 @@ The human starts one command and can stop or kill it at any time. The next start
 ## Out of Scope
 
 - Role texts (`model_instructions_file` contents) and `style.md`: the script only reads them as files. Each gets its own ticket.
-- Composing the затравка (agent work: filtering candidates, choosing ru, picking the core) and the human veto on Russian wording.
+- Composing the затравка (agent work: filtering candidates, choosing ru) and the human veto on Russian wording.
 - Running the пилот and the decisions taken from it (engine, effort, `batch_hanzi`, reviewers, term check on/off).
 - A "род и обращения" LLM-reviewer: added only if the пилот shows the need.
 - Sonnet and DeepSeek fallback engines: the Engine module is Codex-only; a fallback would be a new adapter if the пилот rejects Codex.

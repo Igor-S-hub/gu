@@ -178,6 +178,7 @@ def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termba
     keys = _keys(tb, new.zh)
     flags: list[dict] = []
     lines: list[str] = []
+    stored = termbase.read_core(root / termbase.CORE_FILE)  # each глава gets the ядро of its volume
     for ch in chapters:
         path = out_path(root, ch)
         bad = [n for n, p in enumerate(ch.paragraphs, 1) if any(k in p for k in keys)]
@@ -190,7 +191,9 @@ def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termba
             flags.append(flag("retropravka", ch.global_number, None, "translation paragraphs do not match the оригинал"))
             continue
         inv = engine.build_invocation("retropravka", step.role_file, step.model, step.effort,
-                                      prompt.retropravka(style, tb, ch, body, new.zh, old.ru, new.ru, bad), cwd=root)
+                                      prompt.retropravka(style, tb, ch, body, new.zh, old.ru, new.ru, bad,
+                                                         termbase.resolve_core(tb, stored.get(ch.volume, []))),
+                                      cwd=root)
         res = step_call(inv, {"chapter": ch.global_number, "boundary": boundary})
         ledger.step_line("retropravka", res)
         fixed = _fixed_paragraphs(res, set(bad), body)

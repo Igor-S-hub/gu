@@ -19,7 +19,7 @@ def variant(tmp, name, p1, plot_sizes=()):
     out.mkdir(parents=True)
     (out / "1.md").write_text(f"## Глава 1. Цикада\n\n{p1}[^1]\n\nЦикада улетела.\n\n[^1]: Сноска.\n", encoding="utf-8")
     (out / "2.md").write_text("## Глава 2. Лунный свет\n\nГу лунного света засиял.\n", encoding="utf-8")
-    (root / "termbase.txt").write_text("方源 | Фан Юань | персонаж\n春秋蝉 | Цикада весны и осени | гу | | | | | core\n"
+    (root / "termbase.txt").write_text("方源 | Фан Юань | персонаж\n春秋蝉 | Цикада весны и осени | гу\n"
                                        "月光蛊 | гу лунного света | гу\n", encoding="utf-8")
     (root / "flags.jsonl").write_text(json.dumps({"chapter": 1, "check": "term_missing", "n": 2,
                                                   "excerpt": "春秋蝉 — Цикада весны и осени"}, ensure_ascii=False)
@@ -68,7 +68,7 @@ def test_pack_pairs_paragraphs_and_hides_the_recipe(tmp_path):
     text = (out / "A" / "0001.md").read_text(encoding="utf-8")
     assert 'paragraphs="2"' in text
     assert '<p n="1">\n<original>方源笑了。</original>\n<translation>Фан Юань улыбнулся.[^1]</translation>' in text
-    assert "方源 — Фан Юань — персонаж" in text and "春秋蝉 — Цикада весны и осени" in text  # core found in глава
+    assert "方源 — Фан Юань — персонаж" in text and "春秋蝉 — Цикада весны и осени" in text
     assert "月光蛊" not in text  # not in this глава
     assert '<flag id="1" n="2" check="term_missing">' in text and "footnotes_many" not in text
     assert "<notes>\n[^1]: Сноска.\n</notes>" in text

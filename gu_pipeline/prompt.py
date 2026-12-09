@@ -4,7 +4,7 @@ from . import mirror
 from .card import Card, Row
 from .corpus import Chapter
 from .mechanics import _MARK
-from .termbase import Termbase
+from .termbase import Entry, Termbase
 
 
 TAIL_PARAGRAPHS = 2
@@ -19,11 +19,12 @@ def tail(previous: tuple[Chapter, str]) -> str:
             + "\n</translation>\n</previous_chapter>\n\n")
 
 
-# The stable part (style.md, the core of <glossary>) comes first so the cache prefix is reused between calls.
+# The stable part (style.md, the ядро of the volume in <glossary>) comes first so the cache prefix is reused
+# between the calls of a volume.
 def translator(style: str, chapters: list[Chapter], previous: tuple[Chapter, str] | None = None,
-               termbase: Termbase | None = None, card: Card | None = None) -> str:
+               termbase: Termbase | None = None, card: Card | None = None, core: list[Entry] = ()) -> str:
     text = original_text(chapters)
-    glossary = termbase.glossary(text) if termbase else ""
+    glossary = termbase.glossary(text, core) if termbase else ""
     cards = card.block(card.find(text)) if card else ""
     return (style.rstrip() + "\n\n" + glossary + cards + (tail(previous) if previous else "")
             + mirror.render(chapters))
@@ -51,12 +52,12 @@ NEIGHBOURS = 1
 
 
 def pravka(style: str, termbase: Termbase, chapter: Chapter, parsed: mirror.ParsedChapter,
-           remarks: list[tuple[int, str]]) -> str:
+           remarks: list[tuple[int, str]], core: list[Entry] = ()) -> str:
     bad = {n for n, _ in remarks}
     show = sorted({m for n in bad for m in range(n - NEIGHBOURS, n + NEIGHBOURS + 1)
                    if 1 <= m <= len(chapter.paragraphs)})
     ru = dict(parsed.paragraphs)
-    glossary = termbase.glossary("\n".join(chapter.paragraphs[m - 1] for m in show))
+    glossary = termbase.glossary("\n".join(chapter.paragraphs[m - 1] for m in show), core)
     return (style.rstrip() + "\n\n" + glossary
             + "<remarks>\n" + "\n".join(f"[{n}] {t}" for n, t in remarks) + "\n</remarks>\n\n"
             + f'<chapter id="{chapter.global_number:04d}">\n'
@@ -83,10 +84,10 @@ def arbiter(style: str, items: list[dict]) -> str:
 
 
 def retropravka(style: str, termbase: Termbase, chapter: Chapter, ru: list[str], zh: str, old: str, new: str,
-                bad: list[int]) -> str:
+                bad: list[int], core: list[Entry] = ()) -> str:
     show = sorted({m for n in bad for m in range(n - NEIGHBOURS, n + NEIGHBOURS + 1)
                    if 1 <= m <= len(chapter.paragraphs)})
-    glossary = termbase.glossary("\n".join(chapter.paragraphs[m - 1] for m in show))
+    glossary = termbase.glossary("\n".join(chapter.paragraphs[m - 1] for m in show), core)
     return (style.rstrip() + "\n\n" + glossary
             + f"<change>\n{zh}: replace `{old}` with `{new}` (in any word form), only in the paragraphs to fix: "
             + ", ".join(f"[{n}]" for n in bad) + "\n</change>\n\n"
