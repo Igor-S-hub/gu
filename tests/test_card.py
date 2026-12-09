@@ -93,3 +93,12 @@ def test_estimate_tokens_is_documented_and_monotonic():
     assert card.estimate_tokens("汉字") == 2          # 1 token per CJK character
     assert card.estimate_tokens("а" * 9) == 3         # 3 other characters per token, rounded up
     assert card.estimate_tokens("а" * 10) == 4
+
+
+def test_row_with_unknown_gender_and_no_address_round_trips():
+    row = card.parse_row("花酒行者 |  | странник Цветов и вина | ? |  |")
+    assert card.parse_row(row.line()) == row
+
+
+def test_row_without_gender_chapter_field_is_accepted():
+    assert card.parse_row("花酒行者 |  | странник Цветов и вина | ?").gender == "?"

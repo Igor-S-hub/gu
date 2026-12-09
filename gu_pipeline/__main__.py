@@ -94,7 +94,9 @@ def main(argv: list[str] | None = None) -> int:
         runner.run(cfg, chapters, Path(args.root), limit_chapters=args.limit_chapters,
                    first=args.first, last=args.last,
                    dry_run=args.dry_run)
-    except runner.HardStop:
+    except runner.HardStop as e:
+        if not e.logged:  # raised outside a step, e.g. a bad карточка or термбаза file
+            runner._log_stop(e)
         return 1
     return 0
 

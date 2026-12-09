@@ -32,8 +32,10 @@ class Row:
     address: str = ""
 
     def line(self) -> str:
-        return SEP.join([self.zh, ",".join(self.aliases), self.ru, self.gender,
-                         "" if self.gender_chapter is None else str(self.gender_chapter), self.address]).rstrip(" |")
+        # The gender chapter field is always written, even when empty, so a `?` row keeps its 5 fields.
+        fields = [self.zh, ",".join(self.aliases), self.ru, self.gender,
+                  "" if self.gender_chapter is None else str(self.gender_chapter)]
+        return SEP.join(fields + [self.address] if self.address else fields).rstrip()
 
     def keys(self) -> tuple[str, ...]:
         return (self.zh, *self.aliases)
@@ -41,7 +43,7 @@ class Row:
 
 def parse_row(raw: str) -> Row:
     f = [x.strip() for x in raw.split("|")]
-    if len(f) < 5 or len(f) > 6 or not f[0] or not f[2]:
+    if len(f) < 4 or len(f) > 6 or not f[0] or not f[2]:  # 4: a `?` row without the gender chapter field
         raise CardError(f"bad character row: {raw[:80]!r}")
     f += [""] * (6 - len(f))
     zh, aliases, ru, gender, chapter, address = f

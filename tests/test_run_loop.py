@@ -383,3 +383,15 @@ def test_dry_run_prints_translator_and_the_argv_of_later_steps(repo, capsys):
     out = capsys.readouterr().out
     assert "-m m " in out and "then chronicler" in out and "-m m2 " in out and "then plot_shrink" in out
     assert commits(root) == ["init"]
+
+
+def test_main_reports_a_stop_raised_outside_a_step(monkeypatch, capsys):
+    from gu_pipeline import __main__ as cli
+
+    def boom(*a, **k):
+        raise runner.HardStop("card: bad row")
+    monkeypatch.setattr(cli.runner, "run", boom)
+    monkeypatch.setattr(cli.config, "load", lambda p: None)
+    monkeypatch.setattr(cli.corpus, "load", lambda p: [])
+    assert cli.main(["run"]) == 1
+    assert "СТОП: card: bad row" in capsys.readouterr().out

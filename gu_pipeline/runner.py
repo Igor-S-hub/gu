@@ -42,6 +42,7 @@ def _context(cfg: Config, root, usage_path, limits):
 def _log_stop(e: HardStop, flags_path: Path | None = None, batch: list[Chapter] | None = None,
               boundary: int | None = None) -> None:
     ledger.stop_line(e.reason, e.session_id)
+    e.logged = True
     if flags_path is not None:
         flags = [{**f, "chapter": f["chapter"] or boundary} for f in e.flags] if boundary else e.flags
         ledger.record_flags(flags_path, batch or [], flags, e.session_id)

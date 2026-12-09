@@ -16,6 +16,7 @@ class HardStop(Exception):
     def __init__(self, reason: str, session_id: str | None = None, flags: list[dict] | None = None):
         super().__init__(f"{reason} (session_id {session_id})")
         self.reason, self.session_id = reason, session_id
+        self.logged = False  # set once the СТОП line is printed, so the CLI prints the others itself
         self.flags = flags or [flag(reason.split(":")[0], None, None, reason)]
 
 
