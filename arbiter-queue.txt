@@ -7,3 +7,4 @@
 0288 | collision | 山猪虚影 — призрак кабаньей силы (ru already used for 猪力虚影)
 0289 | collision | 永生 — вечная жизнь (ru already used for 长生)
 0292 | collision | 道纹 — след пути (ru already used for 道痕)
+0298 | collision | 霜吐蛊 — гу морозного дыхания (ru already used for 霜息蛊)
