@@ -3,3 +3,4 @@
 0212 | alias | 饭袋草 — гу рисового мешочка (suspected alias of 饭袋草蛊)
 0214 | collision | 百家寨 — селение Бай (ru already used for 白家寨)
 0214 | collision | 百家 — клан Бай (ru already used for 白家)
+0216 | collision | 方家 — клан Фан (ru already used for 房家)
