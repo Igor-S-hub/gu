@@ -4,3 +4,4 @@
 0214 | collision | 百家寨 — селение Бай (ru already used for 白家寨)
 0214 | collision | 百家 — клан Бай (ru already used for 白家)
 0216 | collision | 方家 — клан Фан (ru already used for 房家)
+0222 | alias | 跳跳草 — гу прыгучей травы (suspected alias of 跳跳草蛊)
