@@ -6,3 +6,4 @@
 0216 | collision | 方家 — клан Фан (ru already used for 房家)
 0222 | alias | 跳跳草 — гу прыгучей травы (suspected alias of 跳跳草蛊)
 0231 | collision | 彗心蛊 — гу озарения (ru already used for 灵光一闪蛊)
+0236 | collision | 骨枪螺旋蛊 — гу спирального костяного копья (ru already used for 螺旋骨枪蛊)
