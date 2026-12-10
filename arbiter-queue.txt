@@ -1,0 +1,4 @@
+0351 | collision | 一心两用蛊 — гу двух потоков внимания (ru already used for 一心二用蛊)
+0352 | alias | 犬王通行令牌 — пропуск Царя Псов (suspected alias of 犬王通行令)
+0352 | collision | 犬王令牌 — пропуск Царя Псов (ru already used for 犬王通行令)
+0352 | alias | 暴君 — Хмурый тиран (suspected alias of 横眉暴君)
