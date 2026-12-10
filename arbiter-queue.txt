@@ -5,3 +5,4 @@
 0276 | collision | 星辰石 — звёздный камень (ru already used for 星星石)
 0277 | alias | 言而无信 — гу нарушенного слова (suspected alias of 言而无信蛊)
 0288 | collision | 山猪虚影 — призрак кабаньей силы (ru already used for 猪力虚影)
+0289 | collision | 永生 — вечная жизнь (ru already used for 长生)
