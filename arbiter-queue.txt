@@ -2,3 +2,5 @@
 0266 | collision | 灵光一现蛊 — гу озарения (ru already used for 灵光一闪蛊)
 0271 | alias | 紫荆令 — жетон багряника (suspected alias of 紫荆令牌)
 0275 | collision | 赌石坊 — игорный дом (ru already used for 赌石场)
+0276 | collision | 星辰石 — звёздный камень (ru already used for 星星石)
+0277 | alias | 言而无信 — гу нарушенного слова (suspected alias of 言而无信蛊)
