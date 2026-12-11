@@ -3,3 +3,4 @@
 0426 | collision | 真金真元 — изначальная эссенция чистого золота (ru already used for 精金真元)
 0430 | collision | 白骨车轮 — гу костяного колеса (ru already used for 战骨车轮蛊)
 0431 | collision | 白骨车轮蛊 — гу костяного колеса (ru already used for 战骨车轮蛊)
+0435 | collision | 千狼王 — вожак тысячи волков (ru already used for 千兽狼王)
