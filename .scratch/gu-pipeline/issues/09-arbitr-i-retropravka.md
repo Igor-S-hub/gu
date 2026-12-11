@@ -29,3 +29,5 @@ Implemented in `gu_pipeline/arbiter.py` (boundary rule, strict арбитр answ
 Also fixed the ticket 08 leftovers: the runner docstring, the `CardError` text in the летописец stop reason, and soft флаги kept when the летописец stops the run.
 
 Review fixes: the leftover check after the ретроправка always runs (independent of `term_check`); the script enforces "only sentences with the term" (a corrected paragraph may only drop sentences that contain the old variant, otherwise that paragraph's change is rejected and flagged `retropravka`); excerpts and ретроправка both find the term by zh plus aliases.
+
+Boundary 400 fixes: only paragraphs whose translation still holds the old variant (any word form) go to the ретроправка, so a common zh no longer costs a call per глава; an interrupted boundary resumes from `arbiter/<boundary>.progress.json` (the арбитр answer and each глава's result, tied to the queue and термбаза, removed on commit) instead of repeating every call.

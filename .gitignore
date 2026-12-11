@@ -6,3 +6,5 @@ __pycache__
 .claude/worktrees/
 probe-output/
 *.egg-info/
+arbiter/*.progress.json
+arbiter/*.progress.tmp

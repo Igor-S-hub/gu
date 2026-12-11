@@ -213,14 +213,60 @@ def test_leftover_is_flagged_even_with_term_check_off(repo):
     assert [r["check"] for r in read_flags(repo)] == ["term_obsolete"]
 
 
-def test_empty_retropravka_answer_when_no_paragraph_has_the_old_variant_is_accepted(repo):
+def test_glava_without_the_old_variant_in_its_translation_is_not_sent(repo):
     queued(repo)
     texts = {(1, 1): f"{OLD} летит.", (3, 1): "Она здесь."}
-    call, seen = calls(answer(chs()[:2], texts), answer(chs()[2:], texts), CHANGE, f"[1] {NEW} летит.", "")
+    call, seen = calls(answer(chs()[:2], texts), answer(chs()[2:], texts), CHANGE, f"[1] {NEW} летит.")
     runner.run(make_cfg(repo, period=3, term_check=False), chs(), repo, call=call)
-    assert seen[-1].step == "retropravka" and "Она здесь." in tr(repo, 3)
+    assert [i.step for i in seen][-2:] == ["arbiter", "retropravka"]  # глава 3 lacks the old variant: no call
+    assert "春秋蝉。" not in seen[-1].stdin and "Она здесь." in tr(repo, 3)
     assert not (repo / "flags.jsonl").exists()
     assert "ответ не принят" not in read(repo, "arbiter/0003.md")
+
+
+def test_empty_retropravka_answer_is_accepted(repo):
+    queued(repo)
+    call, _ = calls(*two_batches(), CHANGE, f"[1] {NEW} летит.", "")
+    runner.run(make_cfg(repo, period=3, term_check=False), chs(), repo, call=call)
+    assert f"{OLD} здесь." in tr(repo, 3) and "ответ не принят" not in read(repo, "arbiter/0003.md")
+
+
+def interrupted(*answers):
+    call, seen = calls(*answers)
+
+    def wrapped(inv, usage_path, extra=None):
+        if len(seen) == len(answers):
+            raise KeyboardInterrupt
+        return call(inv, usage_path, extra)
+    return wrapped, seen
+
+
+def test_interrupted_boundary_resumes_without_repeating_calls(repo):
+    call, _ = calls(*two_batches())
+    runner.run(make_cfg(repo, period=3, arbiter=False), chs(), repo, call=call)
+    queued(repo)
+    call, _ = interrupted(CHANGE, f"[1] {NEW} летит.")
+    with pytest.raises(KeyboardInterrupt):
+        runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert (repo / "arbiter/0003.progress.json").exists() and not (repo / "arbiter/0003.md").exists()
+    call, seen = calls(f"[1] {NEW} здесь.")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert [i.step for i in seen] == ["retropravka"] and "春秋蝉。" in seen[0].stdin
+    assert f"{NEW} летит." in tr(repo, 1) and f"{NEW} здесь." in tr(repo, 3)
+    assert LOG in read(repo, "arbiter/0003.md") and not (repo / "arbiter/0003.progress.json").exists()
+
+
+def test_progress_of_an_edited_queue_is_discarded(repo):
+    call, _ = calls(*two_batches())
+    runner.run(make_cfg(repo, period=3, arbiter=False), chs(), repo, call=call)
+    queued(repo)
+    call, _ = interrupted(CHANGE, f"[1] {NEW} летит.")
+    with pytest.raises(KeyboardInterrupt):
+        runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    queued(repo, QUEUE.replace("так естественнее", "так точнее"))
+    call, seen = calls(KEEP)
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert [i.step for i in seen] == ["arbiter"] and OLD in tr(repo, 1)
 
 
 def test_old_variant_left_in_a_footnote_becomes_a_flag(repo):

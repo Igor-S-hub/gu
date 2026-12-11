@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +35,50 @@ class Decision:
 
 def report_path(boundary: int) -> str:
     return f"{ARBITER_DIR}/{boundary:04d}.md"
+
+
+# Work of an unfinished boundary run, outside git: the арбитр answer and each глава's ретроправка result,
+# so that an interrupted run resumes instead of paying for every call again. It is tied to the queue and
+# термбаза it was made from (any edit to them starts over) and is removed once the boundary commits.
+# The ретроправка calls are independent sessions, so resuming mixes nothing.
+class Progress:
+    def __init__(self, root: Path, boundary: int, inputs: str):
+        self.path = root / ARBITER_DIR / f"{boundary:04d}.progress.json"
+        self.inputs = hashlib.sha256(inputs.encode()).hexdigest()
+        data = {}
+        if self.path.exists():
+            try:
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = {}
+        if data.get("inputs") != self.inputs:
+            data = {"inputs": self.inputs, "answer": None, "retro": {}}
+        self.data = data
+
+    @property
+    def answer(self) -> tuple[list[Decision], str, str | None] | None:
+        a = self.data["answer"]
+        return a and ([Decision(*d) for d in a["decisions"]], a["log"], a["sid"])
+
+    def save_answer(self, decisions: list[Decision], log: str, sid: str | None) -> None:
+        self.data["answer"] = {"decisions": [[d.id, d.kind, d.zh, d.ru] for d in decisions], "log": log, "sid": sid}
+        self._write()
+
+    def retro(self, zh: str, gid: int) -> dict | None:
+        return self.data["retro"].get(f"{zh}|{gid}")
+
+    def save_retro(self, zh: str, gid: int, result: dict) -> None:
+        self.data["retro"][f"{zh}|{gid}"] = result
+        self._write()
+
+    def _write(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def drop(self) -> None:
+        self.path.unlink(missing_ok=True)
 
 
 def missing_boundaries(root: Path, period: int, done_upto: int) -> list[int]:
@@ -171,18 +218,40 @@ def _only_term_sentences(before: str, after: str, old_ru: str) -> bool:
     return all(checks._contains(checks._lemma_seq(s), term) for s in _sentences(before) if s not in kept)
 
 
+def _retro_chapter(cfg: Config, root: Path, tb: termbase.Termbase, ch: Chapter, body: list[str], bad: list[int],
+                   old: termbase.Entry, new: termbase.Entry, style: str, step_call, stored: dict, boundary: int,
+                   ) -> tuple[dict[int, str] | None, list[dict]]:
+    step = cfg.steps["retropravka"]
+    inv = engine.build_invocation("retropravka", step.role_file, step.model, step.effort,
+                                  prompt.retropravka(style, tb, ch, body, new.zh, old.ru, new.ru, bad,
+                                                     termbase.resolve_core(tb, stored.get(ch.volume, []))),
+                                  cwd=root)
+    res = step_call(inv, {"chapter": ch.global_number, "boundary": boundary})
+    ledger.step_line("retropravka", res)
+    fixed = _fixed_paragraphs(res, set(bad), body)
+    flags: list[dict] = []
+    if fixed is None:
+        flags.append(flag("retropravka", ch.global_number, None, f"answer unusable, {old.ru} not replaced"))
+        return None, flags
+    for n in sorted(fixed):  # only sentences with the term may change
+        if not _only_term_sentences(body[n - 1], fixed[n], old.ru):
+            flags.append(flag("retropravka", ch.global_number, n,
+                              f"change rejected: touches sentences without {old.ru}: {fixed[n]}"))
+            del fixed[n]
+    return fixed, flags
+
+
 def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termbase, old: termbase.Entry,
            new: termbase.Entry, style: str, step_call, contents: dict[str, str], boundary: int,
-           ) -> tuple[list[dict], list[str]]:
-    step = cfg.steps["retropravka"]
-    keys = _keys(tb, new.zh)
+           progress: Progress | None = None) -> tuple[list[dict], list[str]]:
+    keys, term = _keys(tb, new.zh), checks._lemma_seq(old.ru)
     flags: list[dict] = []
     lines: list[str] = []
     stored = termbase.read_core(root / termbase.CORE_FILE)  # each глава gets the ядро of its volume
     for ch in chapters:
         path = out_path(root, ch)
-        bad = [n for n, p in enumerate(ch.paragraphs, 1) if any(k in p for k in keys)]
-        if not bad or not path.exists():
+        hits = [n for n, p in enumerate(ch.paragraphs, 1) if any(k in p for k in keys)]
+        if not hits or not path.exists():
             continue
         rel = str(path.relative_to(root))
         text = contents.get(rel) or path.read_text(encoding="utf-8")
@@ -190,27 +259,26 @@ def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termba
         if len(body) != len(ch.paragraphs):
             flags.append(flag("retropravka", ch.global_number, None, "translation paragraphs do not match the оригинал"))
             continue
-        inv = engine.build_invocation("retropravka", step.role_file, step.model, step.effort,
-                                      prompt.retropravka(style, tb, ch, body, new.zh, old.ru, new.ru, bad,
-                                                         termbase.resolve_core(tb, stored.get(ch.volume, []))),
-                                      cwd=root)
-        res = step_call(inv, {"chapter": ch.global_number, "boundary": boundary})
-        ledger.step_line("retropravka", res)
-        fixed = _fixed_paragraphs(res, set(bad), body)
-        if fixed is None:
-            flags.append(flag("retropravka", ch.global_number, None, f"answer unusable, {old.ru} not replaced"))
-        else:
-            for n in sorted(fixed):  # only sentences with the term may change
-                if not _only_term_sentences(body[n - 1], fixed[n], old.ru):
-                    flags.append(flag("retropravka", ch.global_number, n,
-                                      f"change rejected: touches sentences without {old.ru}: {fixed[n]}"))
-                    del fixed[n]
-            body = [fixed.get(n, t) for n, t in enumerate(body, 1)]
-            fixed_text = "\n\n".join([heading, *body, *notes]) + "\n"
-            if fixed_text != text:
-                contents[rel] = fixed_text
-        lines.append(f"  - глава №{ch.global_number}: абзацы {', '.join(map(str, bad))}"
-                     + ("" if fixed is not None else " (ответ не принят)"))
+        # only paragraphs whose translation still holds the old variant go to the model
+        # (any form of it, even one another entry also holds: the model tells them apart by the original)
+        bad = [n for n in hits if checks._contains(checks._lemma_seq(body[n - 1]), term)]
+        if bad:
+            asked = {str(n): body[n - 1] for n in bad}
+            done = progress and progress.retro(new.zh, ch.global_number)
+            if not done or done["asked"] != asked:  # a translation edited since is asked again
+                fixed, f = _retro_chapter(cfg, root, tb, ch, body, bad, old, new, style, step_call, stored, boundary)
+                done = {"asked": asked, "fixed": fixed and {str(n): t for n, t in fixed.items()}, "flags": f}
+                if progress:
+                    progress.save_retro(new.zh, ch.global_number, done)
+            fixed = done["fixed"] if done["fixed"] is None else {int(n): t for n, t in done["fixed"].items()}
+            flags += done["flags"]
+            if fixed:
+                body = [fixed.get(n, t) for n, t in enumerate(body, 1)]
+                fixed_text = "\n\n".join([heading, *body, *notes]) + "\n"
+                if fixed_text != text:
+                    contents[rel] = fixed_text
+            lines.append(f"  - глава №{ch.global_number}: абзацы {', '.join(map(str, bad))}"
+                         + ("" if fixed is not None else " (ответ не принят)"))
         # the term check confirms the old variant is gone (always, whatever `term_check` says)
         parsed = mirror.ParsedChapter(ch.global_number, "", list(enumerate(body, 1)))
         for f in checks.soft(parsed, ch, tb, terms=True):
@@ -230,19 +298,24 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
     except termbase.TermbaseError as e:
         raise HardStop(f"termbase: {e}") from e
     contents: dict[str, str] = {}
+    tb_text = (root / TERMBASE_FILE).read_text(encoding="utf-8") if (root / TERMBASE_FILE).exists() else ""
+    queue_text = (root / QUEUE_FILE).read_text(encoding="utf-8") if (root / QUEUE_FILE).exists() else ""
+    progress = Progress(root, boundary, queue_text + "\0" + tb_text)
     report = [f"# Арбитр, граница {boundary:04d}", "", f"Очередь: {len(queue)}", ""]
     decisions: dict[int, Decision] = {}
     log, sid = "очередь пуста, вызова арбитра не было", None
     if queue:
         ordered = sorted(chapters, key=lambda c: c.global_number)
         items = [_item(i, q, tb, ordered, root) for i, q in enumerate(queue, 1)]
-        found, log, sid = _ask(cfg, root, prompt.arbiter(style, items), {it["id"] for it in items}, step_call, boundary)
+        if progress.answer is None:
+            progress.save_answer(*_ask(cfg, root, prompt.arbiter(style, items), {it["id"] for it in items},
+                                       step_call, boundary))
+        found, log, sid = progress.answer
         decisions = {d.id: d for d in found}
         contents[QUEUE_FILE] = ""
     flags: list[dict] = []
     done: set[str] = set()
     try:
-        tb_text = (root / TERMBASE_FILE).read_text(encoding="utf-8") if (root / TERMBASE_FILE).exists() else ""
         report += ["## Решения", ""]
         for i, (gid, kind, text) in enumerate(queue, 1):
             d, label = decisions.get(i), f"- №{i} (глава {gid:04d}, {kind}): "
@@ -258,7 +331,7 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
             tb_text = termbase.rewrite_text(tb_text, before, old, new)
             contents[TERMBASE_FILE] = tb_text
             report.append(label + f"изменено: {d.zh}: {old.ru} -> {new.ru}")
-            f, lines = _retro(cfg, chapters, root, tb, old, new, style, step_call, contents, boundary)
+            f, lines = _retro(cfg, chapters, root, tb, old, new, style, step_call, contents, boundary, progress)
             flags += f
             report += ["  Ретроправка:", *(lines or ["  - глав с термином нет"])]
     except termbase.TermbaseError as e:
@@ -267,5 +340,6 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
     report += common.flags_report(flags)
     contents[report_path(boundary)] = "\n".join(report)
     common.commit_files(root, contents, f"arbiter: boundary {boundary:04d}, {len(queue)} items, {len(done)} changes", sid)
+    progress.drop()
     print(f"Арбитр {boundary:04d}: очередь {len(queue)}, изменений {len(done)}, флагов {len(flags)}")
     common.emit_flags(root, flags, sid)
