@@ -395,3 +395,17 @@ def test_main_reports_a_stop_raised_outside_a_step(monkeypatch, capsys):
     monkeypatch.setattr(cli.corpus, "load", lambda p: [])
     assert cli.main(["run"]) == 1
     assert "СТОП: card: bad row" in capsys.readouterr().out
+
+
+def test_gate_thresholds_are_per_window(repo):
+    root, cfg = repo
+    cfg = Config(cfg.batch_hanzi, cfg.style, cfg.steps, limit_5h=97, term_check=False, limit_week=99.9)
+    chs = chapters()
+    sleeps = []
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
+               sleep=sleeps.append, limits=lambda: engine.Limits(win(50), win(99, mins=10080)))
+    assert sleeps == []
+    reads = [engine.Limits(win(97, 5000), win(10, mins=10080)), engine.Limits(win(1), win(99, mins=10080))]
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[2:3])], []), limit_chapters=1,
+               sleep=sleeps.append, clock=lambda: 4000.0, limits=lambda: reads.pop(0))
+    assert sleeps == [5000 + 120 - 4000]

@@ -32,12 +32,17 @@ class Config:
     batch_hanzi: int
     style: Path
     steps: dict[str, Step]
-    limit_threshold: float = 80.0  # percent; a window at or above it pauses the run
+    limit_5h: float = 80.0  # percent; the 5-hour window at or above it pauses the run
     term_check: bool = True  # soft term check + правка; needs [steps.pravka]
     plot_limit_tokens: int = 1500  # карточка plot limit in estimated tokens
     arbiter_period: int = 50  # the арбитр runs at the first пачка boundary reaching each multiple
     note_review: bool = True  # switch for the рецензент примечаний (it also needs [steps.note_reviewer])
     core_size: int = 15  # entries in the ядро of a volume
+    limit_week: float = 80.0  # percent; the weekly window at or above it pauses the run
+
+    @property
+    def limit_thresholds(self) -> dict[str, float]:
+        return {"5h": self.limit_5h, "week": self.limit_week}
 
     @property
     def arbiter_enabled(self) -> bool:
@@ -91,5 +96,7 @@ def load(path: Path | str = "pipeline.toml") -> Config:
     core_size = int(raw.get("core_size", 15))
     if core_size < 0:
         raise ConfigError(f"config {path}: core_size must not be negative")
-    return Config(batch_hanzi, style, steps, float(raw.get("limit_threshold", 80)), term_check,
-                  int(raw.get("plot_limit_tokens", 1500)), period, bool(raw.get("note_review", True)), core_size)
+    shared = float(raw.get("limit_threshold", 80))  # legacy key: one threshold for both windows
+    return Config(batch_hanzi, style, steps, float(raw.get("limit_5h", shared)), term_check,
+                  int(raw.get("plot_limit_tokens", 1500)), period, bool(raw.get("note_review", True)), core_size,
+                  float(raw.get("limit_week", shared)))

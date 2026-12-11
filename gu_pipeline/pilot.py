@@ -184,7 +184,8 @@ def expense_report(chapters: list[Chapter], roots: list[Path], selected: list[in
     for label, root in zip(LABELS, roots):
         per, calls, unknown, shrinks = expense(chapters, root, selected)
         st = _settings(root)
-        threshold = st.get("limit_threshold", 80)
+        shared = st.get("limit_threshold", 80)
+        th_week, th_5h = st.get("limit_week", shared), st.get("limit_5h", shared)
         out += [f"## Вариант {label}", ""]
         if not calls:
             out += ["Нет данных: в `usage.jsonl` нет вызовов по этим главам.", ""]
@@ -204,8 +205,8 @@ def expense_report(chapters: list[Chapter], roots: list[Path], selected: list[in
             out += ["",
                     f"Экстраполяция на роман ({len(chapters)} глав, {novel} иероглифов; пересчёт по иероглифам, "
                     f"средняя глава романа {novel / len(chapters):.0f}, этих глав {h / len(selected):.0f}): "
-                    f"недельного окна {week_pct:.0f}% → ≈{week_pct / threshold:.1f} нед. при паузе на {threshold}%; "
-                    f"пятичасового окна {h5_pct:.0f}% → ≈{h5_pct / threshold * 5:.0f} ч. "
+                    f"недельного окна {week_pct:.0f}% → ≈{week_pct / th_week:.1f} нед. при паузе на {th_week}%; "
+                    f"пятичасового окна {h5_pct:.0f}% → ≈{h5_pct / th_5h * 5:.0f} ч. при паузе на {th_5h}%. "
                     f"Срок задаёт большее из двух. Выходных токенов ≈{_n(tot['output_tokens'] * scale)}.",
                     f"Вызовов без замера % ({unknown}): последний вызов, сброс окна или пауза > {GAP_S // 60} мин; "
                     "их доля процента не учтена."]

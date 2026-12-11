@@ -225,11 +225,11 @@ def _periodic(cfg: Config, chapters: list[Chapter], root: Path, done_upto: int, 
 # A usage-limit answer is discarded and the whole unit (пачка, boundary) is redone from fresh sessions after the
 # reset: a half-done unit would mix sessions.
 def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock) -> engine.Result:
-    lim = _gate(cfg.limit_threshold, limits, sleep, clock)
+    lim = _gate(cfg.limit_thresholds, limits, sleep, clock)
     res = _call_with_retry(call, inv, usage_path, {**extra, **_used_percent(lim)}, sleep)
     if res.failure and res.failure.kind == "usage_limit":
         print(f"    usage limit hit mid-{inv.step}, unit discarded: {res.failure.message[:200]}", flush=True)
-        _wait_after_limit_error(cfg.limit_threshold, limits, sleep, clock)
+        _wait_after_limit_error(cfg.limit_thresholds, limits, sleep, clock)
         raise LimitRestart
     return res
 
@@ -254,18 +254,18 @@ def _read(limits) -> engine.Limits:
         raise HardStop(f"limit read: {e}") from e
 
 
-def _gate(threshold: float, limits, sleep, clock) -> engine.Limits:
+def _gate(thresholds: dict[str, float], limits, sleep, clock) -> engine.Limits:
     while True:
         lim = _read(limits)
-        over = [(n, w) for n, w in lim.windows() if w.used_percent >= threshold]
+        over = [(n, w) for n, w in lim.windows() if w.used_percent >= thresholds[n]]
         if not over:
             return lim
         _wait_until(*max(over, key=lambda nw: nw[1].resets_at), sleep, clock)
 
 
-def _wait_after_limit_error(threshold: float, limits, sleep, clock) -> None:
+def _wait_after_limit_error(thresholds: dict[str, float], limits, sleep, clock) -> None:
     lim = _read(limits)
-    over = [(n, w) for n, w in lim.windows() if w.used_percent >= threshold] or [max(lim.windows(), key=lambda nw: nw[1].used_percent)]
+    over = [(n, w) for n, w in lim.windows() if w.used_percent >= thresholds[n]] or [max(lim.windows(), key=lambda nw: nw[1].used_percent)]
     _wait_until(*max(over, key=lambda nw: nw[1].resets_at), sleep, clock)
 
 
