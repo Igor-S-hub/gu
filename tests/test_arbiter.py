@@ -362,3 +362,114 @@ def test_arbiter_and_retropravka_are_their_own_steps_in_usage_jsonl(repo):
 def test_parse_format():
     d, log = arbiter.parse_answer("<decisions>\n1 | keep\n2 | change | 甲乙 | Ру\n</decisions>\n<log>\nЖурнал\n</log>\n", {1, 2})
     assert [(x.id, x.kind, x.zh, x.ru) for x in d] == [(1, "keep", "", ""), (2, "change", "甲乙", "Ру")] and log == "Журнал"
+
+
+# --- style-rule quote check ---
+
+def rule_log(entry):
+    return f"<decisions>\n1 | change | 春秋蝉 | {NEW}\n</decisions>\n<log>\n{entry}\n</log>\n"
+
+
+def run_rule(repo, entry, style="STYLE-TEXT\nПравило: «Не  переводить\nимена».  Ёлка."):
+    (repo / "style.md").write_text(style)
+    queued(repo)
+    call, seen = calls(*two_batches(), rule_log(entry), f"[1] {NEW} летит.", f"[1] {NEW} здесь.")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    return read(repo, "termbase.txt"), read(repo, "arbiter/0003.md")
+
+
+def test_change_citing_a_rule_without_a_real_quote_is_rejected(repo):
+    tb, rep = run_rule(repo, "№1. По правилу «Всегда менять» надо менять.")
+    assert tb == TERM and "отклонено" in rep
+
+
+def test_change_citing_a_rule_without_any_quote_is_rejected(repo):
+    tb, rep = run_rule(repo, "№1. Это против правил стиля.")
+    assert tb == TERM and "отклонено" in rep
+
+
+def test_change_citing_a_rule_with_a_verbatim_quote_is_applied(repo):
+    tb, rep = run_rule(repo, "№1. Правило «Не переводить имена» и «ёлка»: заменить.")
+    assert NEW in tb and "изменено" in rep
+
+
+def test_quote_is_checked_in_its_own_entry_only(repo):
+    queued(repo, QUEUE + "0001 | objection | 乙乙 — x — y\n")
+    (repo / "style.md").write_text("S «Не переводить имена»")
+    ans = ("<decisions>\n1 | change | 春秋蝉 | " + NEW + "\n2 | keep\n</decisions>\n<log>\n"
+           "№1. Правило «Не переводить имена».\n№2. Правило «Выдумка».\n</log>\n")
+    call, _ = calls(*two_batches(), ans, f"[1] {NEW} летит.", f"[1] {NEW} здесь.")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert NEW in read(repo, "termbase.txt")
+
+
+# --- local decision ---
+
+def test_parse_local():
+    d, _ = arbiter.parse_answer("<decisions>\n1 | local | 139 | Поправить абзац\n</decisions>\n<log>\nЖ\n</log>\n", {1})
+    assert (d[0].kind, d[0].n, d[0].ru) == ("local", 139, "Поправить абзац")
+    for bad in ("1 | local | x | текст", "1 | local | 3 | ", "1 | local | 3", "1 | local | 3 | a | b"):
+        with pytest.raises(arbiter.ArbiterError):
+            arbiter.parse_answer(f"<decisions>\n{bad}\n</decisions>\n<log>\nЖ\n</log>\n", {1})
+
+
+def test_local_is_kept_flagged_and_reported_and_survives_progress(repo):
+    queued(repo)
+    ans = "<decisions>\n1 | local | 2 | Исправить оборот\n</decisions>\n<log>\n№1. Локально.\n</log>\n"
+    prog = arbiter.Progress(repo, 3, "x")
+    prog.save_answer(*arbiter.parse_answer(ans, {1}), "sid")
+    assert arbiter.Progress(repo, 3, "x").answer[0][0] == arbiter.Decision(1, "local", "", "Исправить оборот", 2)
+    call, seen = calls(*two_batches(), ans)
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert len(seen) == 3 and read(repo, "termbase.txt") == TERM
+    assert "оставлено, правка абзаца 2: Исправить оборот" in read(repo, "arbiter/0003.md")
+    [rec] = read_flags(repo)
+    assert (rec["check"], rec["chapter"], rec["n"], rec["excerpt"]) == ("arbiter_local", 1, 2, "Исправить оборот")
+
+
+# --- ретроправка does not touch a longer term ---
+
+def test_retro_and_excerpts_skip_paragraphs_with_only_a_longer_term(repo):
+    (repo / "termbase.txt").write_text(TERM + f"春秋蝉蛊 | {OLD} гу | гу | | 1\n")
+    queued(repo, f"0003 | objection | 春秋蝉 — {NEW} — x\n")
+    cs = chs()
+    cs[0] = Chapter(1, 1, 1, "t1", ["春秋蝉蛊飞。", "乙。"], 100)
+    cs[2] = Chapter(1, 3, 3, "t3", ["春秋蝉。", "春秋蝉蛊。", "戊。"], 100)
+    t = {(1, 1): f"{OLD} гу летит.", (3, 1): f"{OLD} здесь.", (3, 2): f"{OLD} гу там."}
+    call, seen = calls(answer(cs[:2], t), answer(cs[2:], t), CHANGE, f"[1] {NEW} здесь.")
+    runner.run(make_cfg(repo, period=3), cs, repo, call=call)
+    assert [i.step for i in seen] == ["translator", "translator", "arbiter", "retropravka"]
+    assert "春秋蝉蛊。" not in seen[2].stdin and "春秋蝉。" in seen[2].stdin
+    assert "春秋蝉蛊飞。" not in seen[3].stdin.split("<change>")[1]
+    assert f"{OLD} гу летит." in tr(repo, 1)
+
+
+# --- compound entries ---
+
+def test_compound_entry_still_holding_the_old_variant_is_flagged(repo):
+    (repo / "termbase.txt").write_text(
+        "长生 | вечная жизнь | гу | | 1\n长生大道 | великий путь к вечной жизни | гу | | 1\n"
+        "长生术 | искусство бессмертия | гу | | 1\n")
+    queued(repo, "0001 | objection | 长生 — долголетие — x\n")
+    ans = "<decisions>\n1 | change | 长生 | долголетие\n</decisions>\n<log>\n№1. Меняем.\n</log>\n"
+    call, seen = calls(*two_batches(), ans)
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    [rec] = read_flags(repo)
+    assert (rec["check"], rec["chapter"]) == ("arbiter_compound", 1)
+    assert rec["excerpt"] == "长生大道 — великий путь к вечной жизни: contains 长生, still has «вечная жизнь»"
+    assert "长生大道" in read(repo, "arbiter/0003.md")
+
+
+def test_rejected_decision_is_flagged(repo):
+    queued(repo)
+    ans = "<decisions>\n1 | change | 不存在 | Нечто\n</decisions>\n<log>\nПопытка.\n</log>\n"
+    call, _ = calls(*two_batches(), ans)
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    [rec] = read_flags(repo)
+    assert (rec["check"], rec["chapter"]) == ("arbiter_rejected", 1)
+    assert rec["excerpt"].startswith("不存在: Нечто: термин 不存在")
+
+
+def test_cross_reference_does_not_cut_a_log_entry(repo):
+    tb, rep = run_rule(repo, "№1. Как в №2. Правило «Не переводить имена».")
+    assert NEW in tb

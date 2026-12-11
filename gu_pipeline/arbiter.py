@@ -28,9 +28,10 @@ class ArbiterError(ValueError):
 @dataclass(frozen=True)
 class Decision:
     id: int
-    kind: str  # "keep" | "change"
+    kind: str  # "keep" | "change" | "local" (a keep with a paragraph instruction in `ru`, paragraph in `n`)
     zh: str = ""
     ru: str = ""
+    n: int = 0
 
 
 def report_path(boundary: int) -> str:
@@ -61,7 +62,7 @@ class Progress:
         return a and ([Decision(*d) for d in a["decisions"]], a["log"], a["sid"])
 
     def save_answer(self, decisions: list[Decision], log: str, sid: str | None) -> None:
-        self.data["answer"] = {"decisions": [[d.id, d.kind, d.zh, d.ru] for d in decisions], "log": log, "sid": sid}
+        self.data["answer"] = {"decisions": [[d.id, d.kind, d.zh, d.ru, d.n] for d in decisions], "log": log, "sid": sid}
         self._write()
 
     def retro(self, zh: str, gid: int) -> dict | None:
@@ -103,6 +104,8 @@ def parse_answer(text: str | None, ids: set[int]) -> tuple[list[Decision], str]:
             out.append(Decision(int(f[0]), "keep"))
         elif len(f) == 4 and f[1] == "change" and f[2] and f[3]:
             out.append(Decision(int(f[0]), "change", f[2], f[3]))
+        elif len(f) == 4 and f[1] == "local" and f[2].isdigit() and f[3]:
+            out.append(Decision(int(f[0]), "local", "", f[3], int(f[2])))
         else:
             raise ArbiterError(f"bad decision line {ln[:60]!r}")
     return out, m.group(2).strip()
@@ -138,8 +141,28 @@ def _line(e: termbase.Entry) -> str:
         "" if e.status == termbase.CURRENT else f" ({e.status})")
 
 
-def _excerpts(ch: Chapter, root: Path, keys: list[str], skip: tuple[str, ...] | list[str] = ()) -> list[tuple[int, str, str]]:
-    hits = [n for n, p in enumerate(ch.paragraphs, 1) if any(k in p for k in keys) and not any(k in p for k in skip)]
+# A key counts only outside the longer termbase zh/aliases that contain it (an entry of its own),
+# unless that longer one is another key of the same entry.
+def _masks(keys: list[str], tb: termbase.Termbase | None) -> dict[str, list[str]]:
+    longer = {t for e in tb.entries for t in (e.zh, *e.aliases)} if tb else set()
+    return {k: sorted((t for t in longer if k in t and t != k and t not in keys), key=len, reverse=True)
+            for k in keys}
+
+
+def _occurs(text: str, masks: dict[str, list[str]]) -> bool:
+    for k, longer in masks.items():
+        for t in longer:
+            text = text.replace(t, "\0" * len(t))
+        if k in text:
+            return True
+    return False
+
+
+def _excerpts(ch: Chapter, root: Path, keys: list[str], skip: tuple[str, ...] | list[str] = (),
+              tb: termbase.Termbase | None = None, masks: dict[str, list[str]] | None = None,
+              ) -> list[tuple[int, str, str]]:
+    masks = masks or _masks(keys, tb)
+    hits = [n for n, p in enumerate(ch.paragraphs, 1) if _occurs(p, masks) and not any(k in p for k in skip)]
     body = _translation_body(root, ch) if hits else []
     return [(n, ch.paragraphs[n - 1], body[n - 1] if body else "") for n in hits]
 
@@ -153,8 +176,9 @@ def _taken(text: str, zh: str, tb: termbase.Termbase, chapters: list[Chapter], r
     if not entry:
         return None
     keys, skip = _keys(tb, entry.zh), _keys(tb, zh)
+    masks = _masks(keys, tb)
     for ch in chapters:
-        found = _excerpts(ch, root, keys, skip)
+        found = _excerpts(ch, root, keys, skip, tb, masks)
         if found and found[0][2]:
             return {"line": _line(entry), "zh": entry.zh, "chapter": ch.global_number,
                     "excerpts": found[:MAX_TAKEN_EXCERPTS]}
@@ -164,7 +188,7 @@ def _taken(text: str, zh: str, tb: termbase.Termbase, chapters: list[Chapter], r
 def _item(i: int, q: tuple[int, str, str], tb: termbase.Termbase, chapters: list[Chapter], root: Path) -> dict:
     gid, kind, text = q
     zh, ch = _zh(text, tb), next((c for c in chapters if c.global_number == gid), None)
-    excerpts = _excerpts(ch, root, _keys(tb, zh)) if zh and ch else []
+    excerpts = _excerpts(ch, root, _keys(tb, zh), tb=tb) if zh and ch else []
     return {"id": i, "chapter": gid, "kind": kind, "text": text, "excerpts": excerpts[:MAX_EXCERPTS],
             "current": [_line(e) for e in tb.entries
                         if e.status == termbase.CURRENT and zh and (zh == e.zh or zh in e.aliases)],
@@ -175,7 +199,22 @@ def _ask(cfg: Config, root: Path, message: str, ids: set[int], step_call, bounda
     return common.ask_twice("arbiter", cfg, root, message, ids, step_call, boundary, parse_answer, ArbiterError)
 
 
-def _reject(d: Decision, tb: termbase.Termbase, done: set[str]) -> str | None:
+def _norm(text: str) -> str:
+    return " ".join(text.split()).replace("ё", "е").replace("Ё", "Е")
+
+
+# The log entry `№id. …` of a decision that cites a rule must quote the style text verbatim in «…».
+def _bad_rule(d: Decision, log: str, style: str) -> bool:
+    ms = list(re.finditer(r"^№(\d+)\.", log, re.M))
+    entry = next((log[m.start():ms[i + 1].start() if i + 1 < len(ms) else len(log)]
+                  for i, m in enumerate(ms) if int(m.group(1)) == d.id), "")
+    if not re.search("правил", entry, re.I):
+        return False
+    text = _norm(style)
+    return not any(q.strip() and _norm(q) in text for q in re.findall(r"«([^»]*)»", entry))
+
+
+def _reject(d: Decision, tb: termbase.Termbase, done: set[str], log: str = "", style: str = "") -> str | None:
     cur = next((e for e in tb.entries if e.zh == d.zh and e.status == termbase.CURRENT), None)
     if cur is None:
         return f"термин {d.zh} не найден среди действующих записей термбазы"
@@ -185,7 +224,17 @@ def _reject(d: Decision, tb: termbase.Termbase, done: set[str]) -> str | None:
         return f"неподходящий вариант {d.ru!r}"
     if any(e.ru == d.ru and e.status == termbase.CURRENT for e in tb.entries):
         return f"вариант {d.ru!r} уже занят другой записью"
+    if _bad_rule(d, log, style):
+        return "ссылка на правило без дословной цитаты из стиля"
     return None
+
+
+# Entries that contain the changed zh and still hold the old variant: the арбитр's change may not fit them.
+def _compound(tb: termbase.Termbase, old: termbase.Entry, new: termbase.Entry) -> list[str]:
+    term = checks._lemma_seq(old.ru)
+    return [f"{e.zh} — {e.ru}: contains {new.zh}, still has «{old.ru}»" for e in tb.entries
+            if e.status == termbase.CURRENT and e.zh != new.zh and new.zh in e.zh
+            and checks._contains(checks._lemma_seq(e.ru), term)]
 
 
 # Any doubt about the answer ignores it whole.
@@ -245,12 +294,13 @@ def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termba
            new: termbase.Entry, style: str, step_call, contents: dict[str, str], boundary: int,
            progress: Progress | None = None) -> tuple[list[dict], list[str]]:
     keys, term = _keys(tb, new.zh), checks._lemma_seq(old.ru)
+    masks = _masks(keys, tb)
     flags: list[dict] = []
     lines: list[str] = []
     stored = termbase.read_core(root / termbase.CORE_FILE)  # each глава gets the ядро of its volume
     for ch in chapters:
         path = out_path(root, ch)
-        hits = [n for n, p in enumerate(ch.paragraphs, 1) if any(k in p for k in keys)]
+        hits = [n for n, p in enumerate(ch.paragraphs, 1) if _occurs(p, masks)]
         if not hits or not path.exists():
             continue
         rel = str(path.relative_to(root))
@@ -319,12 +369,16 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
         report += ["## Решения", ""]
         for i, (gid, kind, text) in enumerate(queue, 1):
             d, label = decisions.get(i), f"- №{i} (глава {gid:04d}, {kind}): "
-            if d is None or d.kind == "keep":
+            if d is None or d.kind in ("keep", "local"):
                 report.append(label + ("оставлено" if d else "оставлено (решения нет, по умолчанию)"))
+                if d and d.kind == "local":
+                    report[-1] += f", правка абзаца {d.n}: {d.ru}"
+                    flags.append(flag("arbiter_local", gid, d.n, d.ru))
                 continue
-            why = _reject(d, tb, done)
+            why = _reject(d, tb, done, log, style)
             if why:
                 report.append(label + f"отклонено: {why}")
+                flags.append(flag("arbiter_rejected", gid, None, f"{d.zh}: {d.ru}: {why}"))
                 continue
             before, old, new = termbase.supersede(tb, d.zh, d.ru)
             done.add(d.zh)
@@ -333,6 +387,9 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
             report.append(label + f"изменено: {d.zh}: {old.ru} -> {new.ru}")
             f, lines = _retro(cfg, chapters, root, tb, old, new, style, step_call, contents, boundary, progress)
             flags += f
+            comp = _compound(tb, old, new)
+            flags += [flag("arbiter_compound", gid, None, c) for c in comp]
+            report += [f"  Составные записи: {c}" for c in comp]
             report += ["  Ретроправка:", *(lines or ["  - глав с термином нет"])]
     except termbase.TermbaseError as e:
         raise HardStop(f"termbase: {e}", sid) from e
