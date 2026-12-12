@@ -10,3 +10,5 @@
 0488 | collision | 费家 — клан Фэй (ru already used for 飞家)
 0490 | collision | 仙屋蛊 — бессмертный дом гу (ru already used for 仙蛊屋)
 0491 | collision | 夜狼兽皇 — император ночных волков (ru already used for 夜狼皇)
+0493 | alias | 青铜 — гу реликвии зелёной бронзы (suspected alias of 青铜舍利蛊)
+0493 | alias | 赤铁 — гу реликвии красного железа (suspected alias of 赤铁舍利蛊)
