@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 from . import arbiter, batcher, card, checks, engine, ledger, mechanics, mirror, notes, prompt, termbase
@@ -111,12 +113,13 @@ def _dry_run_batch(cfg: Config, root: Path, usage_path: Path, batch: list[Chapte
 def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         limit_chapters: int | None = None, dry_run: bool = False,
         usage_path: Path | str | None = None, first: int | None = None, last: int | None = None,
-        sleep=time.sleep, clock=time.time, limits=None) -> int:
+        sleep=time.sleep, clock=time.time, limits=None, sessions_dir: Path | str | None = None) -> int:
     root, usage_path, step, style, limits = _context(cfg, root, usage_path, limits)
     if not dry_run:
         _discard_drafts(root)
     done = 0
-    step_call = lambda inv, extra: _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock)
+    replay = _Replay(root, usage_path, sessions_dir)
+    step_call = lambda inv, extra: _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay)
     if not dry_run:  # a missed арбитр run is caught up first
         left = pending(chapters, root)
         _periodic(cfg, chapters, root, left[0].global_number - 1 if left else chapters[-1].global_number if chapters else 0,
@@ -222,12 +225,90 @@ def _periodic(cfg: Config, chapters: list[Chapter], root: Path, done_upto: int, 
                 raise
 
 
+DATA_PATHS = (OUT_DIR, TERMBASE_FILE, QUEUE_FILE, card.PLOT_FILE, card.CHARACTERS_FILE, termbase.CORE_FILE,
+              arbiter.ARBITER_DIR, notes.NOTES_DIR)
+UNIT_KEYS = ("batch", "chapter", "boundary")
+
+
+# Replay of finished Codex sessions of an uncommitted unit (killed run, or a restart after a usage limit): a step is
+# answered from the rollout of an earlier session when its prompt equals the stdin of the call exactly (verified on
+# real rollouts: the stored user message is the stdin byte for byte) and the session ran with the same model, effort
+# and role file text (stored stripped); a rollout without the role text is not replayed. Only successful, non-probe
+# sessions made after the last commit of translation data, and not named in flags.jsonl (those caused a hard stop),
+# are candidates.
+# `used` holds the sessions replayed in this attempt (a retry of the same prompt must reach the engine); `live` holds
+# those of real calls in this attempt (the chronicler retry would otherwise replay its own first answer). Both are
+# cleared when the unit restarts. Any problem means "no replay": it never stops the run.
+# Caution: after `git reset --hard` of a pipeline commit the sessions of the dropped unit are replay candidates again
+# (their ts is newer than the last data commit); to redo a unit with fresh sessions use `git revert` or delete the
+# files and commit.
+class _Replay:
+    def __init__(self, root: Path, usage_path: Path, sessions_dir: Path | str | None = None):
+        self.root, self.usage_path, self.sessions_dir = root, usage_path, sessions_dir
+        self.used: set[str] = set()
+        self.live: set[str] = set()
+
+    def reset(self) -> None:
+        self.used.clear()
+        self.live.clear()
+
+    def find(self, inv: engine.Invocation, extra: dict) -> engine.Result | None:
+        try:
+            return self._find(inv, extra)
+        except Exception:
+            return None
+
+    def _cutoff(self) -> datetime:
+        git = lambda *a: subprocess.run(["git", "log", "-1", "--format=%cI", *a], cwd=self.root, capture_output=True,
+                                        text=True, check=True).stdout.strip()
+        return datetime.fromisoformat(git("--", *DATA_PATHS) or git())
+
+    def _find(self, inv: engine.Invocation, extra: dict) -> engine.Result | None:
+        cutoff = self._cutoff()
+        flagged = {r.get("session_id") for r in _jsonl(self.root / "flags.jsonl")}
+        role = engine.role_text(inv)
+        if role is None:
+            return None
+        fits = []
+        for r in _jsonl(self.usage_path):
+            sid = r.get("session_id")
+            if (sid and r.get("failure") is None and not r.get("probe") and r.get("step") == inv.step
+                    and sid not in flagged | self.used | self.live
+                    and r.get("model") == inv.model and r.get("effort") == inv.effort
+                    and all(r.get(k) == extra.get(k) for k in UNIT_KEYS)
+                    and datetime.fromisoformat(r["ts"]) > cutoff):
+                fits.append((r["ts"], sid))
+        for _, sid in sorted(fits, reverse=True):  # the latest answer first
+            rollout = engine.read_session(sid, self.sessions_dir)
+            if rollout and rollout[0] == inv.stdin and rollout[2] is not None and rollout[2].strip() == role:
+                self.used.add(sid)
+                return engine.Result(rollout[1], sid, engine.Tokens(), 0, 0.0)
+        return None
+
+
+def _jsonl(path: Path) -> list[dict]:
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            pass
+    return [r for r in rows if isinstance(r, dict)]
+
+
 # A usage-limit answer is discarded and the whole unit (пачка, boundary) is redone from fresh sessions after the
-# reset: a half-done unit would mix sessions.
-def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock) -> engine.Result:
+# reset: a half-done unit would mix sessions. Its finished steps are not redone: they are replayed (see `_Replay`).
+def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay: _Replay | None = None) -> engine.Result:
+    if replay and (hit := replay.find(inv, extra)):  # no engine call, so no limit gate and no usage record
+        ledger.replay_line(inv.step, hit)
+        return hit
     lim = _gate(cfg.limit_thresholds, limits, sleep, clock)
     res = _call_with_retry(call, inv, usage_path, {**extra, **_used_percent(lim)}, sleep)
+    if replay and res.session_id:
+        replay.live.add(res.session_id)
     if res.failure and res.failure.kind == "usage_limit":
+        if replay:
+            replay.reset()
         print(f"    usage limit hit mid-{inv.step}, unit discarded: {res.failure.message[:200]}", flush=True)
         _wait_after_limit_error(cfg.limit_thresholds, limits, sleep, clock)
         raise LimitRestart
@@ -496,6 +577,7 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, terms: termbas
         term_files, term_flags = _plan_terms(batch, parsed, terms or termbase.Termbase(), root)
     except HardStop as e:  # same as the chronicler: keep the soft флаги already collected
         e.flags = soft_flags + e.flags
+        e.session_id = e.session_id or sid  # the translator answer caused it: it must not be replayed again
         raise
     soft_flags += term_flags
     if core_text is not None:  # the ядро of the volume is fixed by the commit of its first пачка

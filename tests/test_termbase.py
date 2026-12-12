@@ -204,3 +204,20 @@ def test_termbase_stop_still_records_the_soft_flags_already_collected(repo, monk
     with pytest.raises(runner.HardStop, match="termbase"):
         runner.run(cfg, chs, root, call=fake([answer_with_terms(chs, extra)], []))
     assert "footnotes_many" in {r["check"] for r in read_flags(root)}
+
+
+def test_termbase_stop_caused_by_a_translator_answer_records_its_session_id(repo, monkeypatch):
+    root, cfg = repo
+    (root / "termbase.txt").write_text("方源 | Фан Юань | персонаж\n", encoding="utf-8")
+    subprocess.run(["git", "add", "termbase.txt"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-qm", "seed"], cwd=root, check=True)
+
+    def broken(*a):
+        raise termbase.TermbaseError("line changed on disk")
+    monkeypatch.setattr(termbase, "replace_line", broken)
+    chs = [Chapter(1, 1, 1, "标题", ["方源儿笑了。", "乙乙。"], 100)]
+    extra = "<new_terms>\n方源儿 — алиас: 方源\n</new_terms>\n"
+    with pytest.raises(runner.HardStop) as e:
+        runner.run(cfg, chs, root, call=fake([answer_with_terms(chs, extra)], []))
+    assert e.value.session_id == "sid-1"  # the answer would otherwise be replayed and stop the run again
+    assert {r["session_id"] for r in read_flags(root)} == {"sid-1"}

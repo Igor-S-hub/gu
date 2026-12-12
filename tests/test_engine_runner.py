@@ -112,3 +112,81 @@ def test_parse_rate_limits_real_response_shape():
 def test_parse_rate_limits_rejects_unexpected_shape():
     with pytest.raises(engine.LimitReadError):
         engine.parse_rate_limits({"id": 2, "result": {"rateLimits": {"primary": None}}})
+
+
+def rollout_lines(prompt, answer, with_assistant=True, user_parts=1, role=None):
+    meta = {"id": "x", **({} if role is None else {"base_instructions": {"text": role}})}
+    lines = [{"type": "session_meta", "payload": meta},
+             {"type": "response_item", "payload": {"type": "message", "role": "developer",
+                                                   "content": [{"type": "input_text", "text": "role"}]}},
+             {"type": "response_item", "payload": {"type": "message", "role": "user",
+                                                   "content": [{"type": "input_text", "text": prompt}] * user_parts}}]
+    if with_assistant:
+        lines.append({"type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "final_answer",
+                                                           "content": [{"type": "output_text", "text": answer or ""}]}})
+    lines.append({"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": answer}})
+    return lines
+
+
+def write_rollout(root, sid, lines, day="2026/12/12"):
+    d = root / day
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"rollout-2026-12-12T00-50-46-{sid}.jsonl").write_text(
+        "\n".join(json.dumps(x, ensure_ascii=False) for x in lines) + "\n", encoding="utf-8")
+
+
+def test_read_rollout_returns_prompt_and_final_answer(tmp_path):
+    write_rollout(tmp_path, "sid-1", rollout_lines("Привет\n", "<plot>x</plot>"))
+    assert engine.read_rollout("sid-1", tmp_path) == ("Привет\n", "<plot>x</plot>")
+
+
+def test_read_rollout_empty_final_answer_is_an_empty_string(tmp_path):
+    write_rollout(tmp_path, "sid-1", rollout_lines("p", None))
+    assert engine.read_rollout("sid-1", tmp_path) == ("p", "")
+
+
+@pytest.mark.parametrize("lines", [
+    [{"type": "session_meta", "payload": {}}],  # no prompt, no task_complete
+    rollout_lines("p", "a")[:-1],  # killed before task_complete
+    rollout_lines("p", None, with_assistant=False),  # null answer and no final message
+    rollout_lines("p", "a", user_parts=2),  # more than one prompt part
+    rollout_lines("p", "a") + rollout_lines("p2", "b")[2:3],  # a second user message
+    [{"type": "response_item", "payload": "odd"}, {"type": "event_msg"}],
+])
+def test_read_rollout_unexpected_shape_is_none(tmp_path, lines):
+    write_rollout(tmp_path, "sid-1", lines)
+    assert engine.read_rollout("sid-1", tmp_path) is None
+
+
+def test_read_rollout_missing_or_broken_file_is_none(tmp_path):
+    assert engine.read_rollout("nope", tmp_path) is None
+    assert engine.read_rollout("nope", tmp_path / "absent") is None
+    assert engine.read_rollout(None, tmp_path) is None
+    d = tmp_path / "2026/12/12"
+    d.mkdir(parents=True)
+    (d / "rollout-t-sid-2.jsonl").write_text("{broken\n")
+    assert engine.read_rollout("sid-2", tmp_path) is None
+    (d / "rollout-t-sid-3.jsonl").write_bytes(b"\xff\xfe\n")
+    assert engine.read_rollout("sid-3", tmp_path) is None
+
+
+def test_read_session_adds_the_role_text_without_trailing_whitespace_loss(tmp_path):
+    write_rollout(tmp_path, "sid-1", rollout_lines("p", "a", role="Role text."))
+    assert engine.read_session("sid-1", tmp_path) == ("p", "a", "Role text.")
+    assert engine.read_rollout("sid-1", tmp_path) == ("p", "a")
+
+
+@pytest.mark.parametrize("role", [None, 5])
+def test_read_session_role_missing_or_odd_is_none(tmp_path, role):
+    lines = rollout_lines("p", "a")
+    if role is not None:
+        lines[0]["payload"]["base_instructions"] = role
+    write_rollout(tmp_path, "sid-1", lines)
+    assert engine.read_session("sid-1", tmp_path) == ("p", "a", None)
+
+
+def test_role_file_text_is_read_from_the_invocation(tmp_path):
+    i = inv(tmp_path)
+    (tmp_path / "role.md").write_text("Role text.\n\n")
+    assert engine.role_text(i) == "Role text."
+    assert engine.role_text(engine.Invocation("s", "m", "e", ["codex"], "x")) is None

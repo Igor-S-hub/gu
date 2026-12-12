@@ -31,3 +31,5 @@ See spec: user stories 36–38, 42.
 - A stale `resetsAt` still waits at least the 2 min margin; after a usage-limit error with no window over the threshold, the window with the highest `usedPercent` is waited on.
 
 Final review fix: a usage-limit error anywhere in a пачка (translator, правка, летописец, shrink) or in a periodic step discards the whole unit; after the wait it is redone from the translator in fresh sessions (`LimitRestart`). Network/5xx retry stays per call.
+
+Replay after a restart: the whole unit is still discarded and restarted on a usage limit, but its finished steps are no longer redone: `_call_step` replays them from their finished sessions (see ticket 04). A replayed call makes no engine call, so the limit gate does not run for it and it has no `usedPercent`; it is not written to `usage.jsonl` either. The replay bookkeeping is reset on `LimitRestart`, so the same sessions can be replayed again in the new attempt.

@@ -20,6 +20,10 @@ def step_line(step: str, res: Result) -> None:
           f"out {t.output} (reasoning {t.reasoning}), session_id {res.session_id}")
 
 
+def replay_line(step: str, res: Result) -> None:
+    print(f"    {step}: replayed from finished session_id {res.session_id}", flush=True)
+
+
 def chapter_line(ch: Chapter, title: str) -> None:
     print(f"Глава {ch.number} (том {ch.volume}, №{ch.global_number}): {title}")
 
