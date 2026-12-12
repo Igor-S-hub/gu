@@ -16,6 +16,25 @@ def win(used, resets=1000.0, mins=300):
     return engine.Window(used, mins, resets)
 
 
+class FakeTime:
+    """Wall clock that advances by each sleep; `jump` adds time no sleep accounts for (a system suspend)."""
+
+    def __init__(self, now=0.0):
+        self.now, self.sleeps = now, []
+
+    def sleep(self, s):
+        self.sleeps.append(s)
+        self.now += s
+
+    def clock(self):
+        return self.now
+
+
+def until(t, at, before, after):
+    """Limits reader answering `before` while the fake clock is before `at`, then `after`."""
+    return lambda: before if t.now < at else after
+
+
 @pytest.fixture(autouse=True)
 def no_real_codex(monkeypatch):
     monkeypatch.setattr(engine, "read_limits", lambda: engine.Limits(win(1), win(1, mins=10080)))
@@ -271,24 +290,25 @@ def test_killed_mid_batch_leaves_committed_untouched_and_restart_redoes_batch(re
 def test_gate_waits_until_reset_plus_two_minutes_then_rechecks_both_windows(repo, capsys):
     root, cfg = repo
     chs = chapters()
-    reads = [engine.Limits(win(85, 5000), win(10, 9000, 10080)), engine.Limits(win(5, 9000), win(10, 9000, 10080))]
-    sleeps = []
+    t = FakeTime(4000.0)
+    limits = until(t, 5120, engine.Limits(win(85, 5000), win(10, 9000, 10080)),
+                   engine.Limits(win(5, 9000), win(10, 9000, 10080)))
     runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
-               sleep=sleeps.append, clock=lambda: 4000.0, limits=lambda: reads.pop(0))
-    assert sleeps == [5000 + 120 - 4000] and reads == []
+               sleep=t.sleep, clock=t.clock, limits=limits)
+    assert t.sleeps == [300, 300, 300, 220]
     out = capsys.readouterr().out
-    assert "ЛИМИТ" in out and "5h" in out and "85" in out
+    assert out.count("ЛИМИТ") == 1 and "5h" in out and "85" in out
 
 
 def test_gate_weekly_window_counts_and_below_threshold_does_not_wait(repo):
     root, cfg = repo
     chs = chapters()
-    sleeps = []
-    reads = [engine.Limits(win(79.9), win(80, 7000, 10080)), engine.Limits(win(1), win(1, mins=10080))]
+    t = FakeTime()
+    limits = until(t, 7120, engine.Limits(win(79.9), win(80, 7000, 10080)), engine.Limits(win(1), win(1, mins=10080)))
     runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
-               sleep=sleeps.append, clock=lambda: 0.0, limits=lambda: reads.pop(0))
-    assert sleeps == [7120.0]
-    sleeps.clear()
+               sleep=t.sleep, clock=t.clock, limits=limits)
+    assert sum(t.sleeps) == 7120 and max(t.sleeps) == 300
+    sleeps = []
     runner.run(cfg, chs, root, call=fake([good_answer(chs[2:3])], []), limit_chapters=1,
                sleep=sleeps.append, limits=lambda: engine.Limits(win(79.9), win(0, mins=10080)))
     assert sleeps == []
@@ -306,10 +326,11 @@ def test_usage_limit_error_mid_batch_discards_waits_and_redoes_batch(repo):
 
     reads = [engine.Limits(win(10), win(10, mins=10080)), engine.Limits(win(100, 3000), win(10, mins=10080)),
              engine.Limits(win(1), win(1, mins=10080))]
-    runner.run(cfg, chs, root, call=call, limit_chapters=1, sleep=sleeps.append, clock=lambda: 1000.0,
+    t = FakeTime(1000.0)
+    runner.run(cfg, chs, root, call=call, limit_chapters=1, sleep=t.sleep, clock=t.clock,
                limits=lambda: reads.pop(0))
     assert len(seen) == 2 and seen[0].stdin == seen[1].stdin
-    assert sleeps == [3000 + 120 - 1000]
+    assert sum(t.sleeps) == 3000 + 120 - 1000 and max(t.sleeps) == 300 and reads == []
     assert len(commits(root)) == 2 and (root / "translation/ru/volume 1/1.md").exists()
 
 
@@ -334,11 +355,12 @@ def test_usage_jsonl_records_used_percent_of_both_windows(repo):
 def test_stale_reset_time_still_sleeps_the_margin(repo):
     root, cfg = repo
     chs = chapters()
-    reads = [engine.Limits(win(90, 100), win(1, mins=10080)), engine.Limits(win(1), win(1, mins=10080))]
-    sleeps = []
+    reads = [engine.Limits(win(90, 100), win(1, mins=10080)), engine.Limits(win(90, 100), win(1, mins=10080)),
+             engine.Limits(win(1), win(1, mins=10080))]
+    t = FakeTime(5000.0)
     runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
-               sleep=sleeps.append, clock=lambda: 5000.0, limits=lambda: reads.pop(0))
-    assert sleeps == [120.0]
+               sleep=t.sleep, clock=t.clock, limits=lambda: reads.pop(0))
+    assert t.sleeps == [120.0, 120.0]
 
 
 def test_after_usage_limit_error_without_window_over_threshold_waits_on_highest_used(repo):
@@ -348,10 +370,10 @@ def test_after_usage_limit_error_without_window_over_threshold_waits_on_highest_
     answers = [err, engine.Result(good_answer(chs[:2]), "s2", engine.Tokens(), 0, 1)]
     low = engine.Limits(win(10, 9000), win(50, 4000, 10080))
     reads = [low, low, engine.Limits(win(1), win(1, mins=10080))]
-    sleeps = []
+    t = FakeTime(1000.0)
     runner.run(cfg, chs, root, call=lambda inv, u, extra=None: answers.pop(0), limit_chapters=1,
-               sleep=sleeps.append, clock=lambda: 1000.0, limits=lambda: reads.pop(0))
-    assert sleeps == [4000 + 120 - 1000]
+               sleep=t.sleep, clock=t.clock, limits=lambda: reads.pop(0))
+    assert sum(t.sleeps) == 4000 + 120 - 1000
 
 
 def test_usage_limit_in_a_later_step_discards_the_whole_pachka_and_redoes_it_from_the_translator(repo):
@@ -369,9 +391,9 @@ def test_usage_limit_in_a_later_step_discards_the_whole_pachka_and_redoes_it_fro
         seen.append(inv.step)
         a = answers.pop(0)
         return a if isinstance(a, engine.Result) else engine.Result(a, "s", engine.Tokens(), 0, 1)
-    sleeps = []
-    runner.run(cfg, chs, root, call=call, limit_chapters=1, sleep=sleeps.append, clock=lambda: 0.0)
-    assert seen == ["translator", "chronicler", "translator", "chronicler"] and sleeps
+    t = FakeTime()
+    runner.run(cfg, chs, root, call=call, limit_chapters=1, sleep=t.sleep, clock=t.clock)
+    assert seen == ["translator", "chronicler", "translator", "chronicler"] and t.sleeps
     assert len(commits(root)) == 2
 
 
@@ -405,7 +427,58 @@ def test_gate_thresholds_are_per_window(repo):
     runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
                sleep=sleeps.append, limits=lambda: engine.Limits(win(50), win(99, mins=10080)))
     assert sleeps == []
-    reads = [engine.Limits(win(97, 5000), win(10, mins=10080)), engine.Limits(win(1), win(99, mins=10080))]
+    t = FakeTime(4000.0)
+    limits = until(t, 5120, engine.Limits(win(97, 5000), win(10, mins=10080)), engine.Limits(win(1), win(99, mins=10080)))
     runner.run(cfg, chs, root, call=fake([good_answer(chs[2:3])], []), limit_chapters=1,
-               sleep=sleeps.append, clock=lambda: 4000.0, limits=lambda: reads.pop(0))
-    assert sleeps == [5000 + 120 - 4000]
+               sleep=t.sleep, clock=t.clock, limits=limits)
+    assert sum(t.sleeps) == 5000 + 120 - 4000
+
+
+def test_gate_wakes_within_one_check_after_a_suspend(repo):
+    root, cfg = repo
+    chs = chapters()
+    t = FakeTime(0.0)
+    limits = until(t, 10120, engine.Limits(win(99, 10000), win(1, mins=10080)), engine.Limits(win(1), win(1, mins=10080)))
+
+    def sleep(s):
+        t.sleep(s)
+        if len(t.sleeps) == 1:
+            t.now += 20000  # suspended past the reset during the first nap
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
+               sleep=sleep, clock=t.clock, limits=limits)
+    assert t.sleeps == [300]
+
+
+def test_gate_logs_again_only_when_the_reset_time_moves(repo, capsys):
+    root, cfg = repo
+    chs = chapters()
+    t = FakeTime(0.0)
+    first, moved = engine.Limits(win(99, 600), win(1, mins=10080)), engine.Limits(win(99, 900), win(1, mins=10080))
+    limits = lambda: first if t.now < 300 else moved if t.now < 1020 else engine.Limits(win(1), win(1, mins=10080))
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
+               sleep=t.sleep, clock=t.clock, limits=limits)
+    assert capsys.readouterr().out.count("ЛИМИТ") == 2
+
+
+def test_gate_tolerates_a_failed_read_before_the_reset_but_not_after(repo):
+    root, cfg = repo
+    chs = chapters()
+    t = FakeTime(0.0)
+    over = engine.Limits(win(99, 1000), win(1, mins=10080))
+
+    def limits():
+        if 0 < t.now < 1120:
+            raise engine.LimitReadError("network down")
+        return over if t.now == 0 else engine.Limits(win(1), win(1, mins=10080))
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
+               sleep=t.sleep, clock=t.clock, limits=limits)
+    assert sum(t.sleeps) == 1120
+
+    def broken():
+        if t.now > 0:
+            raise engine.LimitReadError("still down")
+        return over
+    t.now, t.sleeps = 0.0, []
+    with pytest.raises(runner.HardStop, match="still down"):
+        runner.run(cfg, chs, root, call=fake([good_answer(chs[2:3])], []), limit_chapters=1,
+                   sleep=t.sleep, clock=t.clock, limits=broken)

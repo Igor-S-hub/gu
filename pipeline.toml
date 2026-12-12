@@ -3,7 +3,7 @@
 batch_hanzi = 7000
 limit_5h = 97  # percent of the 5-hour window at which the run waits for its reset
 limit_week = 99  # percent of the weekly window at which the run waits for its reset
-plot_limit_tokens = 1500  # карточка plot limit (estimated tokens)
+plot_limit_tokens = 2000  # карточка plot limit (estimated tokens)
 arbiter_period = 50  # the арбитр runs at the first пачка boundary reaching each multiple of this глава number
 style = "style.md"
 core_size = 15  # ядро of a volume: the entries in the most глав of the volume, fixed at its first пачка (core.txt)

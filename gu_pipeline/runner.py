@@ -241,10 +241,18 @@ def _used_percent(lim: engine.Limits) -> dict:
     return {"usedPercent": {"5h": lim.primary.used_percent, "week": lim.secondary.used_percent}}
 
 
-def _wait_until(name: str, win: engine.Window, sleep, clock) -> None:
-    until = win.resets_at + RESET_MARGIN
-    ledger.limit_wait_line(name, win.used_percent, win.resets_at, until)
-    sleep(max(RESET_MARGIN, until - clock()))  # a stale resetsAt must not cause a tight re-read loop
+# Waits are cut into naps of at most CHECK_EVERY, measured against the wall clock: time.sleep runs on the monotonic
+# clock, which stops during system suspend, so one long sleep would oversleep by the suspend's length.
+CHECK_EVERY = 300.0
+
+
+def _over(thresholds: dict[str, float], lim: engine.Limits) -> list:
+    return [(n, w) for n, w in lim.windows() if w.used_percent >= thresholds[n]]
+
+
+def _target(over: list) -> tuple[str, engine.Window, float]:
+    name, win = max(over, key=lambda nw: nw[1].resets_at)
+    return name, win, win.resets_at + RESET_MARGIN
 
 
 def _read(limits) -> engine.Limits:
@@ -254,19 +262,34 @@ def _read(limits) -> engine.Limits:
         raise HardStop(f"limit read: {e}") from e
 
 
+# Limits are re-read after every nap; the ЛИМИТ line is printed only when the wait target changes. A read that fails
+# before the target time is ignored (the network may still be down right after resume); after it, it stops the run.
 def _gate(thresholds: dict[str, float], limits, sleep, clock) -> engine.Limits:
+    lim, until = _read(limits), None
     while True:
-        lim = _read(limits)
-        over = [(n, w) for n, w in lim.windows() if w.used_percent >= thresholds[n]]
+        over = _over(thresholds, lim)
         if not over:
             return lim
-        _wait_until(*max(over, key=lambda nw: nw[1].resets_at), sleep, clock)
+        name, win, new_until = _target(over)
+        if new_until != until:
+            until = new_until
+            ledger.limit_wait_line(name, win.used_percent, win.resets_at, until)
+        sleep(min(CHECK_EVERY, max(RESET_MARGIN, until - clock())))  # a stale resetsAt must not cause a tight loop
+        try:
+            lim = limits()
+        except engine.LimitReadError as e:
+            if clock() >= until:
+                raise HardStop(f"limit read: {e}") from e
 
 
 def _wait_after_limit_error(thresholds: dict[str, float], limits, sleep, clock) -> None:
     lim = _read(limits)
-    over = [(n, w) for n, w in lim.windows() if w.used_percent >= thresholds[n]] or [max(lim.windows(), key=lambda nw: nw[1].used_percent)]
-    _wait_until(*max(over, key=lambda nw: nw[1].resets_at), sleep, clock)
+    over = _over(thresholds, lim) or [max(lim.windows(), key=lambda nw: nw[1].used_percent)]
+    name, win, until = _target(over)
+    ledger.limit_wait_line(name, win.used_percent, win.resets_at, until)
+    deadline = max(until, clock() + RESET_MARGIN)
+    while (left := deadline - clock()) > 0:
+        sleep(min(CHECK_EVERY, left))
 
 
 BACKOFF_FIRST, BACKOFF_MAX, PROGRESS_EVERY = 5.0, 60.0, 300.0
