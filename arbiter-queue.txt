@@ -3,3 +3,6 @@
 0511 | collision | 飞魂蛊 — гу полёта души (ru already used for 魂飞蛊)
 0512 | alias | 东破空 — Дун Покун (suspected alias of 飞电东破空)
 0529 | collision | 魏家 — клан Вэй (ru already used for 卫家)
+0538 | collision | 麻木蛊 — гу оцепенения (ru already used for 僵滞蛊)
+0538 | alias | 祁连 — клан Цилянь (suspected alias of 祁连一族)
+0539 | alias | 努尔 — клан Нуэр (suspected alias of 努尔家)
