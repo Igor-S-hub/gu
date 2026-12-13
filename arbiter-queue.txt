@@ -1,1 +1,2 @@
 0603 | collision | 洞底蛊 — гу подземного хода (ru already used for 洞地蛊)
+0610 | alias | 排难 — гу Отвод беды (suspected alias of 排难蛊)
