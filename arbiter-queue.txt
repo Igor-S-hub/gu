@@ -6,3 +6,5 @@
 0538 | collision | 麻木蛊 — гу оцепенения (ru already used for 僵滞蛊)
 0538 | alias | 祁连 — клан Цилянь (suspected alias of 祁连一族)
 0539 | alias | 努尔 — клан Нуэр (suspected alias of 努尔家)
+0544 | alias | 江如故 — гу прежнего облика рек (suspected alias of 江如故蛊)
+0544 | alias | 山如故 — гу прежнего облика гор (suspected alias of 山如故蛊)
