@@ -7,3 +7,4 @@
 0673 | collision | 习家 — клан Си (ru already used for 席家)
 0673 | collision | 星落小仙 — Малая фея Звёздной Россыпи (ru already used for 星罗小仙)
 0674 | collision | 连运蛊 — гу Узы удачи (ru already used for 连运仙蛊)
+0676 | collision | 黑死运气 — чёрная удача смерти (ru already used for 黑死霉运)
