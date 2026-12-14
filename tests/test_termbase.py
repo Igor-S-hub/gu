@@ -221,3 +221,39 @@ def test_termbase_stop_caused_by_a_translator_answer_records_its_session_id(repo
         runner.run(cfg, chs, root, call=fake([answer_with_terms(chs, extra)], []))
     assert e.value.session_id == "sid-1"  # the answer would otherwise be replayed and stop the run again
     assert {r["session_id"] for r in read_flags(root)} == {"sid-1"}
+
+
+def _zhs(g):
+    return [ln.split(" — ")[0] for ln in g.splitlines()[1:-2]]
+
+
+def test_siblings_gu_of_found_concept():
+    t = tb("心意 | сердечная воля | ступень/понятие | | 5", "心意蛊 | гу сердечной воли | гу | | 9", "月光蛊 | Лунный гу | гу")
+    assert _zhs(t.glossary("心意")) == ["心意", "心意蛊"]
+    assert _zhs(t.glossary("心意蛊")) == ["心意蛊", "心意"]
+
+
+def test_siblings_common_stem_and_core_prefix():
+    t = tb("万载玄冰 | глубинный лёд | прочее | | 7", "极寒玄冰 | студёный лёд | прочее | | 9", "玄冰蛊 | гу льда | гу | | 3")
+    assert _zhs(t.glossary("万载玄冰")) == ["万载玄冰", "极寒玄冰", "玄冰蛊"]
+    assert _zhs(t.glossary("万载玄冰", [t.entries[2]])) == ["玄冰蛊", "万载玄冰", "极寒玄冰"]
+
+
+def test_siblings_numbered_series():
+    t = tb("一角楼主令 | а | прочее", "二角楼主令 | б | прочее", "楼主令 | в | прочее")
+    assert _zhs(t.glossary("一角楼主令")) == ["一角楼主令", "二角楼主令", "楼主令"]
+
+
+def test_generic_shared_part_is_not_a_sibling():
+    t = tb("月光蛊 | а | гу", "力量蛊 | б | гу", "仙蛊 | в | гу", "古月家族 | г | организация",
+           "白家家族 | д | организация")
+    assert _zhs(t.glossary("月光蛊")) == ["月光蛊"]
+    assert _zhs(t.glossary("古月家族")) == ["古月家族"]
+
+
+def test_sibling_caps(monkeypatch):
+    t = tb("万载玄冰 | а | прочее | | 100", *(f"{c}玄冰 | б{c} | прочее | | {i}" for i, c in enumerate("甲乙丙丁戊己庚辛", 1)),
+           "玄冰蛊 | в | гу")
+    assert _zhs(t.glossary("万载玄冰")) == ["万载玄冰", "辛玄冰", "庚玄冰", "己玄冰"]  # nearest by first, 3 per entry
+    monkeypatch.setattr(termbase, "SIBLINGS_TOTAL", 2)
+    assert len(_zhs(t.glossary("万载玄冰"))) == 3

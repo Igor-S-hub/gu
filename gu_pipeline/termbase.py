@@ -45,6 +45,34 @@ def parse_line(raw: str) -> Entry:
                  tuple(a.strip() for a in aliases.split(",") if a.strip()), status or CURRENT)
 
 
+# Shared parts that name only a category say nothing about a series.
+GENERIC_PARTS = frozenset({"蛊", "仙蛊", "蛊虫", "家族", "部族", "一族", "上人", "仙子", "福地", "大仙"})
+SIBLINGS_PER_ENTRY, SIBLINGS_TOTAL = 3, 40
+
+
+def _stem(zh: str) -> str:
+    return zh.removesuffix("仙蛊").removesuffix("蛊") if len(zh) > 2 else zh
+
+
+# Entries a and b are series siblings when (1) a key of one is the other's key minus a trailing 蛊/仙蛊, or its suffix
+# (心意 -> 心意蛊; 楼主令 -> 一角楼主令 when 3+ hanzi), or (2) their zh, stripped of a trailing 蛊/仙蛊, share a common suffix
+# (玄冰 in 万载玄冰 / 极寒玄冰, 角楼主令 in 一角楼主令 / 二角楼主令) of >= 4 hanzi, or of 2-3 hanzi when that is itself
+# the stem of a current 蛊 key (玄冰 <- 玄冰蛊): bare 2-hanzi suffixes like 老祖 or 洞天 would link unrelated entries.
+# The shared part must not be a generic category word.
+def _related(a: Entry, b: Entry, stems: frozenset[str] = frozenset()) -> bool:
+    for x in (a.zh, *a.aliases):
+        for y in (b.zh, *b.aliases):
+            short, long_ = sorted((x, y), key=len)
+            if (len(short) >= 2 and short not in GENERIC_PARTS
+                    and (long_ in (short + "蛊", short + "仙蛊") or (len(short) >= 3 and long_.endswith(short)))):
+                return True
+    sa, sb = _stem(a.zh), _stem(b.zh)
+    n = 0
+    while n < min(len(sa), len(sb)) and sa[-1 - n] == sb[-1 - n]:
+        n += 1
+    return n >= 2 and sa[-n:] not in GENERIC_PARTS and (n >= 4 or sa[-n:] in stems)
+
+
 class Termbase:
     def __init__(self, entries: list[Entry] | None = None):
         self.entries: list[Entry] = list(entries or [])
@@ -103,10 +131,29 @@ class Termbase:
                 found.append(e)
         return found
 
-    # The ядро comes first, so `style.md` + ядро is a byte-identical prefix for every пачка of a volume.
+    # Series siblings of the found entries: current entries not found and not in the ядро that share a series with a
+    # found one, so a new coinage sees its neighbours (心意 -> 心意蛊, 万载玄冰 -> 极寒玄冰, 一角楼主令 -> 二角楼主令).
+    def siblings(self, found: list[Entry], skip: list[Entry]) -> list[Entry]:
+        taken = {id(e) for e in [*found, *skip]}
+        stems = frozenset(k.removesuffix("仙蛊").removesuffix("蛊") for e in self.entries if e.status == CURRENT
+                          for k in (e.zh, *e.aliases) if k.endswith("蛊"))
+        out: list[Entry] = []
+        for f in found:
+            near = [e for e in self.entries if e.status == CURRENT and id(e) not in taken and _related(f, e, stems)]
+            near.sort(key=lambda e: abs((e.first if e.first is not None else 10**6) - (f.first or 0)))
+            for e in near[:SIBLINGS_PER_ENTRY]:
+                taken.add(id(e))
+                out.append(e)
+            if len(out) >= SIBLINGS_TOTAL:
+                break
+        return out[:SIBLINGS_TOTAL]
+
+    # The ядро comes first, so `style.md` + ядро is a byte-identical prefix for every пачка of a volume; the
+    # siblings follow the found entries and only vary the tail.
     def glossary(self, text: str, core: list[Entry] = ()) -> str:
         found = [e for e in self.find(text) if not any(e is c for c in core)]
-        lines = [f"{e.zh} — {e.ru}" + (f" — {e.note}" if e.note else "") for e in [*core, *found]]
+        shown = [*core, *found, *self.siblings(found, list(core))]
+        lines = [f"{e.zh} — {e.ru}" + (f" — {e.note}" if e.note else "") for e in shown]
         return "<glossary>\n" + "\n".join(lines) + "\n</glossary>\n\n" if lines else ""
 
 
