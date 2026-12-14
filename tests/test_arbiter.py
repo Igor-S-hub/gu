@@ -528,3 +528,8 @@ def test_note_on_another_kind_of_item_is_rejected(repo):
 def test_parse_note():
     d, _ = arbiter.parse_answer(cw_decision("1 | note | 甲乙 | Текст"), {1})
     assert [(x.kind, x.zh, x.ru) for x in d] == [("note", "甲乙", "Текст")]
+
+def test_change_to_a_ru_held_by_another_entry_ignores_case_and_yo():
+    t = termbase.Termbase([termbase.parse_line("甲 | Старое | гу"), termbase.parse_line("乙 | Ёлка Времени | гу")])
+    why = arbiter._reject(arbiter.Decision(1, "change", "甲", "елка времени"), t, set())
+    assert why and "уже занят" in why

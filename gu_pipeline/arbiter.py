@@ -253,7 +253,7 @@ def _reject(d: Decision, tb: termbase.Termbase, done: set[str], log: str = "", s
         return f"термин {d.zh} уже менялся в этом запуске"
     if "|" in d.ru or d.ru == cur.ru:
         return f"неподходящий вариант {d.ru!r}"
-    if any(e.ru == d.ru and e.status == termbase.CURRENT for e in tb.entries):
+    if any(termbase.ru_key(e.ru) == termbase.ru_key(d.ru) and e.status == termbase.CURRENT for e in tb.entries):
         return f"вариант {d.ru!r} уже занят другой записью"
     if _bad_rule(d, log, style):
         return "ссылка на правило без дословной цитаты из стиля"

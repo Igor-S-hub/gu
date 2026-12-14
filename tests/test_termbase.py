@@ -254,3 +254,9 @@ def test_common_words_listing_skips_noted_entries_and_sorts_by_count():
            "天气好 | ясно | прочее | | 3")
     got = termbase.common_words(t, _early_chapters(8), 2)
     assert [(e.zh, k) for e, k in got] == [("天气", 7), ("天气好", 2)]
+
+def test_merge_ru_collision_ignores_case_and_yo():
+    t = tb("时间长河 | Река времени | гу", "乙 | Ёж | персонаж")
+    added, queued = termbase.merge(t, [Entry("时光河", "река Времени", "термин"), Entry("丙", "еж", "персонаж")])
+    assert [e.ru for e in added] == ["река Времени", "еж"]  # stored as written
+    assert [k for _, _, k in queued] == ["collision", "collision"]

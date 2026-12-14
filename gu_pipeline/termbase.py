@@ -193,6 +193,10 @@ def merge_aliases(tb: Termbase, aliases: list[tuple[str, str]], original: str) -
     return changed
 
 
+def ru_key(ru: str) -> str:
+    return ru.casefold().replace("ё", "е")
+
+
 def objection_problem(tb: Termbase, zh: str, ru: str) -> str | None:
     entry = next((e for e in tb.entries if e.status == CURRENT and zh in (e.zh, *e.aliases)), None)
     if entry is None:
@@ -225,7 +229,7 @@ def merge(tb: Termbase, candidates: list[Entry], common: Occurrences | None = No
     for c in candidates:
         if c.zh in tb.keys():
             continue
-        taken = next((e for e in tb.entries if e.ru == c.ru), None)
+        taken = next((e for e in tb.entries if ru_key(e.ru) == ru_key(c.ru)), None)
         if taken:
             alias = any(k in c.zh or c.zh in k for k in (taken.zh, *taken.aliases))
             note = f"suspected alias of {taken.zh}" if alias else f"ru already used for {taken.zh}"
