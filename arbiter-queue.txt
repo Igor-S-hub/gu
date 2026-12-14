@@ -3,3 +3,6 @@
 0663 | alias | 平步青云 — гу Шаг в облака (suspected alias of 平步青云仙蛊)
 0663 | alias | 妇人心 — гу Женское сердце (suspected alias of 妇人心蛊)
 0666 | collision | 血鬼僵尸 — кровавый мертвец (ru already used for 血鬼尸)
+0673 | collision | 中洲十大派 — десять великих сект Центрального континента (ru already used for 中洲十大门派)
+0673 | collision | 习家 — клан Си (ru already used for 席家)
+0673 | collision | 星落小仙 — Малая фея Звёздной Россыпи (ru already used for 星罗小仙)
