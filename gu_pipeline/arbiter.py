@@ -15,6 +15,7 @@ from .corpus import Chapter
 ARBITER_DIR = "arbiter"
 MAX_EXCERPTS = 3
 MAX_TAKEN_EXCERPTS = 2
+MAX_EARLY_EXCERPTS = 2
 _TAKEN = re.compile(r"\((?:suspected alias of|ru already used for) (.+)\)\s*$")
 _FOOTNOTE_DEF = re.compile(r"\[\^\d+\]:")
 _MARKS = re.compile(r"\[\^\d+\]")
@@ -29,6 +30,7 @@ class ArbiterError(ValueError):
 class Decision:
     id: int
     kind: str  # "keep" | "change" | "local" (a keep with a paragraph instruction in `ru`, paragraph in `n`)
+    # | "note" (common_word items only: `ru` is the text put in front of the примечание)
     zh: str = ""
     ru: str = ""
     n: int = 0
@@ -104,6 +106,8 @@ def parse_answer(text: str | None, ids: set[int]) -> tuple[list[Decision], str]:
             out.append(Decision(int(f[0]), "keep"))
         elif len(f) == 4 and f[1] == "change" and f[2] and f[3]:
             out.append(Decision(int(f[0]), "change", f[2], f[3]))
+        elif len(f) == 4 and f[1] == "note" and f[2] and f[3]:
+            out.append(Decision(int(f[0]), "note", f[2], f[3]))
         elif len(f) == 4 and f[1] == "local" and f[2].isdigit() and f[3]:
             out.append(Decision(int(f[0]), "local", "", f[3], int(f[2])))
         else:
@@ -185,6 +189,21 @@ def _taken(text: str, zh: str, tb: termbase.Termbase, chapters: list[Chapter], r
     return {"line": _line(entry), "zh": entry.zh, "chapter": None, "excerpts": []}
 
 
+# A common word (kind `common_word`): the earliest translated paragraphs before its first chapter that hold it,
+# one chapter after another, so that the арбитр sees how the word is used where it is not a term.
+def _early(zh: str, first: int, tb: termbase.Termbase, chapters: list[Chapter], root: Path) -> list[tuple[int, int, str, str]]:
+    keys = _keys(tb, zh)
+    masks = _masks(keys, tb)
+    out: list[tuple[int, int, str, str]] = []
+    for ch in chapters:
+        if ch.global_number >= first or len(out) >= MAX_EARLY_EXCERPTS:
+            break
+        found = _excerpts(ch, root, keys, tb=tb, masks=masks)
+        if found and found[0][2]:
+            out.append((ch.global_number, *found[0]))
+    return out
+
+
 def _item(i: int, q: tuple[int, str, str], tb: termbase.Termbase, chapters: list[Chapter], root: Path) -> dict:
     gid, kind, text = q
     zh, ch = _zh(text, tb), next((c for c in chapters if c.global_number == gid), None)
@@ -192,7 +211,8 @@ def _item(i: int, q: tuple[int, str, str], tb: termbase.Termbase, chapters: list
     return {"id": i, "chapter": gid, "kind": kind, "text": text, "excerpts": excerpts[:MAX_EXCERPTS],
             "current": [_line(e) for e in tb.entries
                         if e.status == termbase.CURRENT and zh and (zh == e.zh or zh in e.aliases)],
-            "taken": _taken(text, zh, tb, chapters, root) if zh and kind in ("alias", "collision") else None}
+            "taken": _taken(text, zh, tb, chapters, root) if zh and kind in ("alias", "collision") else None,
+            "early": _early(zh, gid, tb, chapters, root) if zh and kind == "common_word" else []}
 
 
 def _ask(cfg: Config, root: Path, message: str, ids: set[int], step_call, boundary: int):
@@ -212,6 +232,17 @@ def _bad_rule(d: Decision, log: str, style: str) -> bool:
         return False
     text = _norm(style)
     return not any(q.strip() and _norm(q) in text for q in re.findall(r"«([^»]*)»", entry))
+
+
+def _reject_kind(d: Decision, kind: str, tb: termbase.Termbase) -> str | None:
+    if d.kind != "keep" and (kind == "common_word") != (d.kind == "note"):
+        return f"решение {d.kind} не подходит для {kind}"
+    if d.kind == "note":
+        if not any(e.zh == d.zh and e.status == termbase.CURRENT for e in tb.entries):
+            return f"термин {d.zh} не найден среди действующих записей термбазы"
+        if "|" in d.ru or "\n" in d.ru:
+            return "примечание не должно содержать | и переводов строки"
+    return None
 
 
 def _reject(d: Decision, tb: termbase.Termbase, done: set[str], log: str = "", style: str = "") -> str | None:
@@ -369,6 +400,20 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
         report += ["## Решения", ""]
         for i, (gid, kind, text) in enumerate(queue, 1):
             d, label = decisions.get(i), f"- №{i} (глава {gid:04d}, {kind}): "
+            why = d and _reject_kind(d, kind, tb)
+            if why:
+                report.append(label + f"отклонено: {why}")
+                flags.append(flag("arbiter_rejected", gid, None, f"{d.zh}: {d.ru}: {why}"))
+                continue
+            if d and d.kind == "note":
+                before = next(e for e in tb.entries if e.zh == d.zh and e.status == termbase.CURRENT)
+                after = termbase.Entry(**vars(before))
+                after.note = f"{d.ru}; {before.note}" if before.note else d.ru
+                tb_text = termbase.replace_line(tb_text, before, after)
+                before.note = after.note
+                contents[TERMBASE_FILE] = tb_text
+                report.append(label + f"примечание добавлено: {d.zh}: {d.ru}")
+                continue
             if d is None or d.kind in ("keep", "local"):
                 report.append(label + ("оставлено" if d else "оставлено (решения нет, по умолчанию)"))
                 if d and d.kind == "local":

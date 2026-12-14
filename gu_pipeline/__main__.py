@@ -40,6 +40,12 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--decisions", default="seed-decisions.txt")
     sc.add_argument("--termbase", default="termbase.txt")
     sc.add_argument("--next", type=int, default=0, help="print the next N undecided candidates")
+    cw = sub.add_parser("common-words", help="list current entries that look like common words (backfill for the арбитр)")
+    cw.add_argument("--config", default="pipeline.toml")
+    cw.add_argument("--original", default="original")
+    cw.add_argument("--root", default=".")
+    cw.add_argument("--threshold", type=int, help="override common_word_chapters")
+    cw.add_argument("--enqueue", action="store_true", help="append them to the арбитр queue as common_word items")
     pp = sub.add_parser("pilot-pack", help="pack two pilot variants for blind оценщики, with expense and plot growth")
     pp.add_argument("variants", nargs=2, help="worktree roots of the two variants, labelled A and B in this order")
     pp.add_argument("--chapters", required=True, help="global глава numbers, e.g. 1-20")
@@ -78,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"config error: {e}", file=sys.stderr)
         return 2
     chapters = corpus.load(args.original)
+    if args.cmd == "common-words":
+        return _common_words(args.threshold or cfg.common_word_chapters, chapters, Path(args.root), args.enqueue)
     if args.cmd == "core":
         return _core(cfg, chapters, Path(args.root), args.volume)
     if args.cmd == "probe":
@@ -98,6 +106,29 @@ def main(argv: list[str] | None = None) -> int:
         if not e.logged:  # raised outside a step, e.g. a bad карточка or термбаза file
             runner._log_stop(e)
         return 1
+    return 0
+
+
+def _common_words(threshold: int, chapters: list[corpus.Chapter], root: Path, enqueue: bool) -> int:
+    try:
+        tb = termbase.Termbase.load(root / common.TERMBASE_FILE)
+        queue = termbase.read_queue(root / common.QUEUE_FILE)
+    except termbase.TermbaseError as e:
+        print(f"termbase: {e}", file=sys.stderr)
+        return 2
+    found = termbase.common_words(tb, chapters, threshold)
+    for e, k in found:
+        print(f"{e.zh} | {e.ru} | {k} | {e.first}")
+    if enqueue:
+        queued = {text.split(" — ")[0] for _, kind, text in queue if kind == "common_word"}
+        lines = [termbase.queue_line(e.first, "common_word", termbase.common_word_text(e.zh, e.ru, k))
+                 for e, k in found if e.zh not in queued]
+        path = root / common.QUEUE_FILE
+        old = path.read_text(encoding="utf-8") if path.exists() else ""
+        if lines:
+            path.write_text((old if not old or old.endswith("\n") else old + "\n") + "\n".join(lines) + "\n",
+                            encoding="utf-8")
+        print(f"queued {len(lines)} of {len(found)}", file=sys.stderr)
     return 0
 
 

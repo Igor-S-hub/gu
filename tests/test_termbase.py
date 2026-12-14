@@ -221,3 +221,36 @@ def test_termbase_stop_caused_by_a_translator_answer_records_its_session_id(repo
         runner.run(cfg, chs, root, call=fake([answer_with_terms(chs, extra)], []))
     assert e.value.session_id == "sid-1"  # the answer would otherwise be replayed and stop the run again
     assert {r["session_id"] for r in read_flags(root)} == {"sid-1"}
+
+
+# --- common words ---
+
+def _early_chapters(n):
+    return [Chapter(1, i, i, f"t{i}", ["天气好。"], 10) for i in range(1, n + 1)]
+
+
+def test_merge_queues_a_common_word_at_the_threshold_and_still_adds_it():
+    t = tb()
+    cand = Entry("天气", "погода", "прочее", first=6)
+    added, queued = termbase.merge(t, [cand], termbase.Occurrences(_early_chapters(8), 5))
+    assert added == [cand] and "天气" in t.keys()
+    assert queued == [("天气", "天气 — погода (common word: in 5 chapters before its first)", "common_word")]
+
+
+def test_merge_does_not_queue_below_the_threshold_or_without_a_counter():
+    cand = lambda: [Entry("天气", "погода", "прочее", first=5)]  # 4 chapters before it
+    assert termbase.merge(tb(), cand(), termbase.Occurrences(_early_chapters(8), 5))[1] == []
+    assert termbase.merge(tb(), [Entry("天气", "погода", "прочее", first=8)])[1] == []
+
+
+def test_common_word_that_is_also_a_collision_queues_both():
+    t = tb("方源 | погода | персонаж")
+    _, queued = termbase.merge(t, [Entry("天气", "погода", "прочее", first=6)], termbase.Occurrences(_early_chapters(8), 5))
+    assert [k for _, _, k in queued] == ["collision", "common_word"]
+
+
+def test_common_words_listing_skips_noted_entries_and_sorts_by_count():
+    t = tb("天气 | погода | прочее | | 8", "哈哈 | x | прочее | | 8", "好 | y | прочее | термин только когда z | 8",
+           "天气好 | ясно | прочее | | 3")
+    got = termbase.common_words(t, _early_chapters(8), 2)
+    assert [(e.zh, k) for e, k in got] == [("天气", 7), ("天气好", 2)]

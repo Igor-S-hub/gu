@@ -202,10 +202,25 @@ def objection_problem(tb: Termbase, zh: str, ru: str) -> str | None:
     return None
 
 
+# How many chapters before a given one contain a zh. Texts are joined once, on first use, so a batch with a few
+# new candidates costs one pass over the corpus each, not a rebuild of the texts.
+class Occurrences:
+    def __init__(self, chapters: list, threshold: int):
+        self.chapters, self.threshold = chapters, threshold
+        self._texts: list[tuple[int, str]] | None = None
+
+    def count(self, zh: str, before: int) -> int:
+        if self._texts is None:
+            self._texts = [(c.global_number, c.title + "\n" + "\n".join(c.paragraphs)) for c in self.chapters]
+        return sum(1 for g, t in self._texts if g < before and zh in t)
+
+
 # The first variant is fixed. A candidate whose ru is taken by another entry is added and also queued for the арбитр
 # (gu-translation/06): kind `alias` when its zh overlaps a key of that entry, else `collision`. Being a key, it is
-# not queued again from later chapters.
-def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tuple[str, str, str]]]:
+# not queued again from later chapters. A candidate whose zh already fills `common.threshold` earlier chapters is a
+# common word (特意, 天气): it is added too and queued as `common_word` for a примечание.
+def merge(tb: Termbase, candidates: list[Entry], common: Occurrences | None = None,
+          ) -> tuple[list[Entry], list[tuple[str, str, str]]]:
     added, queued = [], []
     for c in candidates:
         if c.zh in tb.keys():
@@ -215,9 +230,28 @@ def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tupl
             alias = any(k in c.zh or c.zh in k for k in (taken.zh, *taken.aliases))
             note = f"suspected alias of {taken.zh}" if alias else f"ru already used for {taken.zh}"
             queued.append((c.zh, f"{c.zh} — {c.ru} ({note})", "alias" if alias else "collision"))
+        if common and c.first is not None:
+            k = common.count(c.zh, c.first)
+            if k >= common.threshold:
+                queued.append((c.zh, common_word_text(c.zh, c.ru, k), "common_word"))
         tb.entries.append(c)
         added.append(c)
     return added, queued
+
+
+NOTE_MARK = "термин только когда"
+
+
+# Current entries that already read as common words and have no such примечание yet: (entry, K), K descending.
+def common_words(tb: Termbase, chapters: list, threshold: int) -> list[tuple[Entry, int]]:
+    occ = Occurrences(chapters, threshold)
+    hits = [(e, occ.count(e.zh, e.first)) for e in tb.entries
+            if e.status == CURRENT and e.first is not None and not e.note.startswith(NOTE_MARK)]
+    return sorted(((e, k) for e, k in hits if k >= threshold), key=lambda t: -t[1])
+
+
+def common_word_text(zh: str, ru: str, k: int) -> str:
+    return f"{zh} — {ru} (common word: in {k} chapters before its first)"
 
 
 def queue_line(chapter: int, kind: str, text: str) -> str:
