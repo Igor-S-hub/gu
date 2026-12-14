@@ -1,2 +1,4 @@
 0653 | collision | 僵尸联盟 — Союз мертвецов (ru already used for 僵盟)
 0660 | alias | 山盟 — гу Клятва гор (suspected alias of 山盟蛊)
+0663 | alias | 平步青云 — гу Шаг в облака (suspected alias of 平步青云仙蛊)
+0663 | alias | 妇人心 — гу Женское сердце (suspected alias of 妇人心蛊)
