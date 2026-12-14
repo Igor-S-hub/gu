@@ -473,3 +473,9 @@ def test_rejected_decision_is_flagged(repo):
 def test_cross_reference_does_not_cut_a_log_entry(repo):
     tb, rep = run_rule(repo, "№1. Как в №2. Правило «Не переводить имена».")
     assert NEW in tb
+
+
+def test_change_to_a_ru_held_by_another_entry_ignores_case_and_yo():
+    t = termbase.Termbase([termbase.parse_line("甲 | Старое | гу"), termbase.parse_line("乙 | Ёлка Времени | гу")])
+    why = arbiter._reject(arbiter.Decision(1, "change", "甲", "елка времени"), t, set())
+    assert why and "уже занят" in why

@@ -221,3 +221,10 @@ def test_termbase_stop_caused_by_a_translator_answer_records_its_session_id(repo
         runner.run(cfg, chs, root, call=fake([answer_with_terms(chs, extra)], []))
     assert e.value.session_id == "sid-1"  # the answer would otherwise be replayed and stop the run again
     assert {r["session_id"] for r in read_flags(root)} == {"sid-1"}
+
+
+def test_merge_ru_collision_ignores_case_and_yo():
+    t = tb("时间长河 | Река времени | гу", "乙 | Ёж | персонаж")
+    added, queued = termbase.merge(t, [Entry("时光河", "река Времени", "термин"), Entry("丙", "еж", "персонаж")])
+    assert [e.ru for e in added] == ["река Времени", "еж"]  # stored as written
+    assert [k for _, _, k in queued] == ["collision", "collision"]
