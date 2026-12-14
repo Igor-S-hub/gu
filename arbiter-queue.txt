@@ -15,3 +15,4 @@
 0686 | objection | 特意 — специально — Здесь наречие относится к действию «приготовил»: «是太白云生特意为方源准备的».
 0693 | collision | 莫言 — Мо Янь (ru already used for 漠颜)
 0698 | collision | 血感应蛊 — гу чутья крови (ru already used for 血感蛊)
+0700 | collision | 我素仙蛊 — гу Неизменность (ru already used for 我素蛊)
