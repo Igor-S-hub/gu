@@ -260,3 +260,38 @@ def test_merge_ru_collision_ignores_case_and_yo():
     added, queued = termbase.merge(t, [Entry("时光河", "река Времени", "термин"), Entry("丙", "еж", "персонаж")])
     assert [e.ru for e in added] == ["река Времени", "еж"]  # stored as written
     assert [k for _, _, k in queued] == ["collision", "collision"]
+
+def _zhs(g):
+    return [ln.split(" — ")[0] for ln in g.splitlines()[1:-2]]
+
+
+def test_siblings_gu_of_found_concept():
+    t = tb("心意 | сердечная воля | ступень/понятие | | 5", "心意蛊 | гу сердечной воли | гу | | 9", "月光蛊 | Лунный гу | гу")
+    assert _zhs(t.glossary("心意")) == ["心意", "心意蛊"]
+    assert _zhs(t.glossary("心意蛊")) == ["心意蛊", "心意"]
+
+
+def test_siblings_common_stem_and_core_prefix():
+    t = tb("万载玄冰 | глубинный лёд | прочее | | 7", "极寒玄冰 | студёный лёд | прочее | | 9", "玄冰蛊 | гу льда | гу | | 3")
+    assert _zhs(t.glossary("万载玄冰")) == ["万载玄冰", "极寒玄冰", "玄冰蛊"]
+    assert _zhs(t.glossary("万载玄冰", [t.entries[2]])) == ["玄冰蛊", "万载玄冰", "极寒玄冰"]
+
+
+def test_siblings_numbered_series():
+    t = tb("一角楼主令 | а | прочее", "二角楼主令 | б | прочее", "楼主令 | в | прочее")
+    assert _zhs(t.glossary("一角楼主令")) == ["一角楼主令", "二角楼主令", "楼主令"]
+
+
+def test_generic_shared_part_is_not_a_sibling():
+    t = tb("月光蛊 | а | гу", "力量蛊 | б | гу", "仙蛊 | в | гу", "古月家族 | г | организация",
+           "白家家族 | д | организация")
+    assert _zhs(t.glossary("月光蛊")) == ["月光蛊"]
+    assert _zhs(t.glossary("古月家族")) == ["古月家族"]
+
+
+def test_sibling_caps(monkeypatch):
+    t = tb("万载玄冰 | а | прочее | | 100", *(f"{c}玄冰 | б{c} | прочее | | {i}" for i, c in enumerate("甲乙丙丁戊己庚辛", 1)),
+           "玄冰蛊 | в | гу")
+    assert _zhs(t.glossary("万载玄冰")) == ["万载玄冰", "辛玄冰", "庚玄冰", "己玄冰"]  # nearest by first, 3 per entry
+    monkeypatch.setattr(termbase, "SIBLINGS_TOTAL", 2)
+    assert len(_zhs(t.glossary("万载玄冰"))) == 3
