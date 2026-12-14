@@ -473,3 +473,63 @@ def test_rejected_decision_is_flagged(repo):
 def test_cross_reference_does_not_cut_a_log_entry(repo):
     tb, rep = run_rule(repo, "№1. Как в №2. Правило «Не переводить имена».")
     assert NEW in tb
+
+
+# --- common_word items ---
+
+CW = "0003 | common_word | 春秋蝉 — " + OLD + " (common word: in 5 chapters before its first)\n"
+
+
+def cw_decision(line):
+    return f"<decisions>\n{line}\n</decisions>\n<log>\nПримечание.\n</log>\n"
+
+
+def run_cw(repo, line, termbase_text=TERM):
+    (repo / "termbase.txt").write_text(termbase_text)
+    queued(repo, CW)
+    call, seen = calls(*two_batches(), cw_decision(line))
+    runner.run(make_cfg(repo), chs(), repo, call=call)
+    return seen
+
+
+def test_common_word_item_carries_early_excerpts_from_translated_chapters_before_first(repo):
+    call, _ = calls(*two_batches())
+    runner.run(make_cfg(repo, period=100), chs(), repo, call=call)
+    tb = termbase.Termbase.load(repo / "termbase.txt")
+    item = arbiter._item(1, (3, "common_word", "春秋蝉 — X (common word: in 1 chapters before its first)"), tb, chs(), repo)
+    assert item["early"] == [(1, 1, "春秋蝉飞。", f"{OLD} летит.")]
+    msg = prompt.arbiter("S", [item])
+    assert '<excerpt of="early" chapter="0001" n="1">' in msg
+    assert arbiter._item(1, (3, "objection", "春秋蝉 — X — y"), tb, chs(), repo)["early"] == []
+
+
+@pytest.mark.parametrize("note,expected", [("", "термин только когда: гу"), ("бессмертный гу", "термин только когда: гу; бессмертный гу")])
+def test_note_prepends_to_the_примечание_and_rewrites_nothing_else(repo, note, expected):
+    run_cw(repo, "1 | note | 春秋蝉 | термин только когда: гу", f"春秋蝉 | {OLD} | гу | {note} | 1\n")
+    assert termbase.Termbase.load(repo / "termbase.txt").entries[0].note == expected
+    assert "примечание добавлено" in read(repo, "arbiter/0003.md")
+
+
+def test_change_on_a_common_word_item_is_rejected_and_flagged(repo):
+    run_cw(repo, f"1 | change | 春秋蝉 | {NEW}")
+    assert termbase.Termbase.load(repo / "termbase.txt").entries[0].ru == OLD
+    assert "отклонено" in read(repo, "arbiter/0003.md")
+    assert any(f["check"] == "arbiter_rejected" for f in read_flags(repo))
+
+
+def test_note_on_another_kind_of_item_is_rejected(repo):
+    queued(repo)
+    call, _ = calls(*two_batches(), cw_decision("1 | note | 春秋蝉 | x"))
+    runner.run(make_cfg(repo), chs(), repo, call=call)
+    assert termbase.Termbase.load(repo / "termbase.txt").entries[0].note == ""
+    assert "отклонено" in read(repo, "arbiter/0003.md")
+
+
+def test_parse_note():
+    d, _ = arbiter.parse_answer(cw_decision("1 | note | 甲乙 | Текст"), {1})
+    assert [(x.kind, x.zh, x.ru) for x in d] == [("note", "甲乙", "Текст")]
+
+def test_change_to_a_ru_held_by_another_entry_ignores_case_and_yo():
+    t = termbase.Termbase([termbase.parse_line("甲 | Старое | гу"), termbase.parse_line("乙 | Ёлка Времени | гу")])
+    why = arbiter._reject(arbiter.Decision(1, "change", "甲", "елка времени"), t, set())
+    assert why and "уже занят" in why

@@ -160,6 +160,7 @@ def _translate_batch(cfg: Config, chapters: list[Chapter], batch: list[Chapter],
         _accept(batch, res, root, terms,
                 soft=lambda parsed: _soft_pass(cfg, batch, parsed, terms, root, style, step_call, core),
                 core_text=core_text,
+                common=termbase.Occurrences(chapters, cfg.common_word_chapters),
                 chronicle=(lambda parsed: _chronicle(cfg, batch, parsed, card_now, root, step_call)) if card_now else None)
     except HardStop as e:
         _log_stop(e, root / "flags.jsonl", batch)
@@ -453,7 +454,7 @@ def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
 
 
 def _plan_terms(batch: list[Chapter], parsed: list[mirror.ParsedChapter], terms: termbase.Termbase,
-                root: Path) -> tuple[dict[str, str], list[dict]]:
+                root: Path, common: termbase.Occurrences | None = None) -> tuple[dict[str, str], list[dict]]:
     by_id = {p.id: p for p in parsed}
     path = root / TERMBASE_FILE
     text = old_text = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -461,7 +462,8 @@ def _plan_terms(batch: list[Chapter], parsed: list[mirror.ParsedChapter], terms:
     for ch in batch:
         p = by_id[ch.global_number]
         original = ch.title + "\n" + "\n".join(ch.paragraphs)
-        added, queued_terms = termbase.merge(terms, termbase.filter_new_terms(p.new_terms, original, ch.global_number))
+        added, queued_terms = termbase.merge(terms, termbase.filter_new_terms(p.new_terms, original, ch.global_number),
+                                            common)
         new_entries += added
         queue += [termbase.queue_line(ch.global_number, kind, t) for _, t, kind in queued_terms]
         for before, after in termbase.merge_aliases(terms, p.aliases, original):
@@ -562,7 +564,8 @@ def _validate(batch: list[Chapter], res: engine.Result, soft=None) -> tuple[list
 
 
 def _accept(batch: list[Chapter], res: engine.Result, root: Path, terms: termbase.Termbase | None = None,
-            soft=None, chronicle=None, core_text: str | None = None) -> None:
+            soft=None, chronicle=None, core_text: str | None = None,
+            common: termbase.Occurrences | None = None) -> None:
     sid = res.session_id
     parsed, soft_flags = _validate(batch, res, soft)
     new_card = None
@@ -574,7 +577,7 @@ def _accept(batch: list[Chapter], res: engine.Result, root: Path, terms: termbas
             raise
         soft_flags += card_flags
     try:
-        term_files, term_flags = _plan_terms(batch, parsed, terms or termbase.Termbase(), root)
+        term_files, term_flags = _plan_terms(batch, parsed, terms or termbase.Termbase(), root, common)
     except HardStop as e:  # same as the chronicler: keep the soft флаги already collected
         e.flags = soft_flags + e.flags
         e.session_id = e.session_id or sid  # the translator answer caused it: it must not be replayed again

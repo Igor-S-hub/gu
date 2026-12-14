@@ -79,6 +79,8 @@ def arbiter(style: str, items: list[dict]) -> str:
         if taken:
             out += "".join(f'<excerpt of="{taken["zh"]}" chapter="{taken["chapter"]:04d}" n="{n}">\n<original>{o}</original>\n'
                            f'<translation>{t}</translation>\n</excerpt>\n' for n, o, t in taken["excerpts"])
+        out += "".join(f'<excerpt of="early" chapter="{g:04d}" n="{n}">\n<original>{o}</original>\n'
+                       f'<translation>{t}</translation>\n</excerpt>\n' for g, n, o, t in it.get("early", []))
         out += "</item>\n"
     return out
 

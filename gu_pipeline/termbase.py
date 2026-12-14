@@ -45,6 +45,34 @@ def parse_line(raw: str) -> Entry:
                  tuple(a.strip() for a in aliases.split(",") if a.strip()), status or CURRENT)
 
 
+# Shared parts that name only a category say nothing about a series.
+GENERIC_PARTS = frozenset({"蛊", "仙蛊", "蛊虫", "家族", "部族", "一族", "上人", "仙子", "福地", "大仙"})
+SIBLINGS_PER_ENTRY, SIBLINGS_TOTAL = 3, 40
+
+
+def _stem(zh: str) -> str:
+    return zh.removesuffix("仙蛊").removesuffix("蛊") if len(zh) > 2 else zh
+
+
+# Entries a and b are series siblings when (1) a key of one is the other's key minus a trailing 蛊/仙蛊, or its suffix
+# (心意 -> 心意蛊; 楼主令 -> 一角楼主令 when 3+ hanzi), or (2) their zh, stripped of a trailing 蛊/仙蛊, share a common suffix
+# (玄冰 in 万载玄冰 / 极寒玄冰, 角楼主令 in 一角楼主令 / 二角楼主令) of >= 4 hanzi, or of 2-3 hanzi when that is itself
+# the stem of a current 蛊 key (玄冰 <- 玄冰蛊): bare 2-hanzi suffixes like 老祖 or 洞天 would link unrelated entries.
+# The shared part must not be a generic category word.
+def _related(a: Entry, b: Entry, stems: frozenset[str] = frozenset()) -> bool:
+    for x in (a.zh, *a.aliases):
+        for y in (b.zh, *b.aliases):
+            short, long_ = sorted((x, y), key=len)
+            if (len(short) >= 2 and short not in GENERIC_PARTS
+                    and (long_ in (short + "蛊", short + "仙蛊") or (len(short) >= 3 and long_.endswith(short)))):
+                return True
+    sa, sb = _stem(a.zh), _stem(b.zh)
+    n = 0
+    while n < min(len(sa), len(sb)) and sa[-1 - n] == sb[-1 - n]:
+        n += 1
+    return n >= 2 and sa[-n:] not in GENERIC_PARTS and (n >= 4 or sa[-n:] in stems)
+
+
 class Termbase:
     def __init__(self, entries: list[Entry] | None = None):
         self.entries: list[Entry] = list(entries or [])
@@ -103,10 +131,29 @@ class Termbase:
                 found.append(e)
         return found
 
-    # The ядро comes first, so `style.md` + ядро is a byte-identical prefix for every пачка of a volume.
+    # Series siblings of the found entries: current entries not found and not in the ядро that share a series with a
+    # found one, so a new coinage sees its neighbours (心意 -> 心意蛊, 万载玄冰 -> 极寒玄冰, 一角楼主令 -> 二角楼主令).
+    def siblings(self, found: list[Entry], skip: list[Entry]) -> list[Entry]:
+        taken = {id(e) for e in [*found, *skip]}
+        stems = frozenset(k.removesuffix("仙蛊").removesuffix("蛊") for e in self.entries if e.status == CURRENT
+                          for k in (e.zh, *e.aliases) if k.endswith("蛊"))
+        out: list[Entry] = []
+        for f in found:
+            near = [e for e in self.entries if e.status == CURRENT and id(e) not in taken and _related(f, e, stems)]
+            near.sort(key=lambda e: abs((e.first if e.first is not None else 10**6) - (f.first or 0)))
+            for e in near[:SIBLINGS_PER_ENTRY]:
+                taken.add(id(e))
+                out.append(e)
+            if len(out) >= SIBLINGS_TOTAL:
+                break
+        return out[:SIBLINGS_TOTAL]
+
+    # The ядро comes first, so `style.md` + ядро is a byte-identical prefix for every пачка of a volume; the
+    # siblings follow the found entries and only vary the tail.
     def glossary(self, text: str, core: list[Entry] = ()) -> str:
         found = [e for e in self.find(text) if not any(e is c for c in core)]
-        lines = [f"{e.zh} — {e.ru}" + (f" — {e.note}" if e.note else "") for e in [*core, *found]]
+        shown = [*core, *found, *self.siblings(found, list(core))]
+        lines = [f"{e.zh} — {e.ru}" + (f" — {e.note}" if e.note else "") for e in shown]
         return "<glossary>\n" + "\n".join(lines) + "\n</glossary>\n\n" if lines else ""
 
 
@@ -193,6 +240,10 @@ def merge_aliases(tb: Termbase, aliases: list[tuple[str, str]], original: str) -
     return changed
 
 
+def ru_key(ru: str) -> str:
+    return ru.casefold().replace("ё", "е")
+
+
 def objection_problem(tb: Termbase, zh: str, ru: str) -> str | None:
     entry = next((e for e in tb.entries if e.status == CURRENT and zh in (e.zh, *e.aliases)), None)
     if entry is None:
@@ -202,22 +253,56 @@ def objection_problem(tb: Termbase, zh: str, ru: str) -> str | None:
     return None
 
 
+# How many chapters before a given one contain a zh. Texts are joined once, on first use, so a batch with a few
+# new candidates costs one pass over the corpus each, not a rebuild of the texts.
+class Occurrences:
+    def __init__(self, chapters: list, threshold: int):
+        self.chapters, self.threshold = chapters, threshold
+        self._texts: list[tuple[int, str]] | None = None
+
+    def count(self, zh: str, before: int) -> int:
+        if self._texts is None:
+            self._texts = [(c.global_number, c.title + "\n" + "\n".join(c.paragraphs)) for c in self.chapters]
+        return sum(1 for g, t in self._texts if g < before and zh in t)
+
+
 # The first variant is fixed. A candidate whose ru is taken by another entry is added and also queued for the арбитр
 # (gu-translation/06): kind `alias` when its zh overlaps a key of that entry, else `collision`. Being a key, it is
-# not queued again from later chapters.
-def merge(tb: Termbase, candidates: list[Entry]) -> tuple[list[Entry], list[tuple[str, str, str]]]:
+# not queued again from later chapters. A candidate whose zh already fills `common.threshold` earlier chapters is a
+# common word (特意, 天气): it is added too and queued as `common_word` for a примечание.
+def merge(tb: Termbase, candidates: list[Entry], common: Occurrences | None = None,
+          ) -> tuple[list[Entry], list[tuple[str, str, str]]]:
     added, queued = [], []
     for c in candidates:
         if c.zh in tb.keys():
             continue
-        taken = next((e for e in tb.entries if e.ru == c.ru), None)
+        taken = next((e for e in tb.entries if ru_key(e.ru) == ru_key(c.ru)), None)
         if taken:
             alias = any(k in c.zh or c.zh in k for k in (taken.zh, *taken.aliases))
             note = f"suspected alias of {taken.zh}" if alias else f"ru already used for {taken.zh}"
             queued.append((c.zh, f"{c.zh} — {c.ru} ({note})", "alias" if alias else "collision"))
+        if common and c.first is not None:
+            k = common.count(c.zh, c.first)
+            if k >= common.threshold:
+                queued.append((c.zh, common_word_text(c.zh, c.ru, k), "common_word"))
         tb.entries.append(c)
         added.append(c)
     return added, queued
+
+
+NOTE_MARK = "термин только когда"
+
+
+# Current entries that already read as common words and have no such примечание yet: (entry, K), K descending.
+def common_words(tb: Termbase, chapters: list, threshold: int) -> list[tuple[Entry, int]]:
+    occ = Occurrences(chapters, threshold)
+    hits = [(e, occ.count(e.zh, e.first)) for e in tb.entries
+            if e.status == CURRENT and e.first is not None and not e.note.startswith(NOTE_MARK)]
+    return sorted(((e, k) for e, k in hits if k >= threshold), key=lambda t: -t[1])
+
+
+def common_word_text(zh: str, ru: str, k: int) -> str:
+    return f"{zh} — {ru} (common word: in {k} chapters before its first)"
 
 
 def queue_line(chapter: int, kind: str, text: str) -> str:

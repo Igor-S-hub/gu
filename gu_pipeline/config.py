@@ -39,6 +39,7 @@ class Config:
     note_review: bool = True  # switch for the рецензент примечаний (it also needs [steps.note_reviewer])
     core_size: int = 15  # entries in the ядро of a volume
     limit_week: float = 80.0  # percent; the weekly window at or above it pauses the run
+    common_word_chapters: int = 5  # a new term in at least this many earlier оригинал chapters is queued as a common word
 
     @property
     def limit_thresholds(self) -> dict[str, float]:
@@ -96,7 +97,10 @@ def load(path: Path | str = "pipeline.toml") -> Config:
     core_size = int(raw.get("core_size", 15))
     if core_size < 0:
         raise ConfigError(f"config {path}: core_size must not be negative")
+    common_word_chapters = int(raw.get("common_word_chapters", 5))
+    if common_word_chapters < 1:
+        raise ConfigError(f"config {path}: common_word_chapters must be positive")
     shared = float(raw.get("limit_threshold", 80))  # legacy key: one threshold for both windows
     return Config(batch_hanzi, style, steps, float(raw.get("limit_5h", shared)), term_check,
                   int(raw.get("plot_limit_tokens", 1500)), period, bool(raw.get("note_review", True)), core_size,
-                  float(raw.get("limit_week", shared)))
+                  float(raw.get("limit_week", shared)), common_word_chapters)
