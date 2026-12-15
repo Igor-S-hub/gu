@@ -119,9 +119,13 @@ def _longest_match_entries(text: str, tb: Termbase) -> dict[int, str]:
 
 
 # A match inside a current term's span is not the old variant ("Дао" in "Великое Дао").
+# The cover is computed only on a hit: scanning every current term per paragraph made `soft` take minutes.
 def _obsolete_in(seq: list[frozenset[str]], term: list[frozenset[str]], tb: Termbase) -> bool:
+    hits = _spans(seq, term)
+    if not hits:
+        return False
     cover = [s for c in tb.entries if c.status == CURRENT for s in _spans(seq, _lemma_seq(c.ru))]
-    return any(not any(a <= s and t <= b for a, b in cover) for s, t in _spans(seq, term))
+    return any(not any(a <= s and t <= b for a, b in cover) for s, t in hits)
 
 
 def obsolete_in(text: str, old_ru: str, tb: Termbase) -> bool:
