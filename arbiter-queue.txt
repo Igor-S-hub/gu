@@ -4,3 +4,5 @@
 0757 | common_word | 好运 — гу Удача (common word: in 17 chapters before its first)
 0758 | objection | 浪迹天涯仙蛊 — гу Странник — В этом абзаце полная и краткая формы обозначают одного гу: «方源使用浪迹天涯仙蛊，身上的力道道痕，和浪迹天涯本身的水道道痕毫不关联，有所冲突». Предлагается закрепить для обеих форм уже принятый вариант краткой формы.
 0761 | common_word | 因祸得福 — гу Благо из бедствия (common word: in 6 chapters before its first)
+0763 | alias | 连运 — гу Узы удачи (suspected alias of 连运仙蛊)
+0763 | common_word | 连运 — гу Узы удачи (common word: in 17 chapters before its first)
