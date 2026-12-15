@@ -22,3 +22,4 @@
 0789 | common_word | 血幕 — кровавая завеса (common word: in 5 chapters before its first)
 0793 | common_word | 飞天猪 — летающий хряк (common word: in 6 chapters before its first)
 0796 | collision | 茅草屋 — Соломенная хижина (ru already used for 凡草屋)
+0799 | objection | 包藏祸心 — таить злой умысел — В «之前那位魔道蛊仙，包藏祸心，只说是有幻界桃树，却没有提到数量» это сказуемое о бессмертном, намеренно утаившем сведения, а не название приёма.
