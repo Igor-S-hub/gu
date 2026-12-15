@@ -111,3 +111,4 @@
 0713 | alias | 死期 — гу Смертный час (suspected alias of 死期将至)
 0713 | common_word | 死期 — гу Смертный час (common word: in 7 chapters before its first)
 0719 | common_word | 天灾 — небесное бедствие (common word: in 28 chapters before its first)
+0722 | objection | 火蛊 — гу Огонь в «Предании о Предке людей», вне предания — огненный гу — В предании это говорящий персонаж, который называет собственное имя: «我的名字叫做火，你又是谁啊？».
