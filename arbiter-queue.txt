@@ -105,3 +105,4 @@
 0499 | common_word | 王庭福地 — благословенная земля Царской ставки (common word: in 5 chapters before its first)
 0522 | common_word | 远古 — глубокая древность (common word: in 5 chapters before its first)
 0706 | objection | 血神子仙蛊 — гу Дитя бога крови — Речь об одном и том же рецепте: в абзаце 59 передан «七成血神子残方», а в абзаце 64 Фан Юань называет полученное «七成的血神子仙蛊残方». Стоит закрепить единое имя с 血神子.
+0708 | common_word | 云阁 — облачный павильон (common word: in 6 chapters before its first)
