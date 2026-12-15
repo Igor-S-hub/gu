@@ -110,3 +110,4 @@
 0709 | objection | 大道 — широкая дорога в данном контексте — В сравнении «真真正正踏上宽敞大道。纵有沿途的荆棘» дорога противопоставлена трясине и продолжает образ выхода из неё, а не обозначает Великий путь.
 0713 | alias | 死期 — гу Смертный час (suspected alias of 死期将至)
 0713 | common_word | 死期 — гу Смертный час (common word: in 7 chapters before its first)
+0719 | common_word | 天灾 — небесное бедствие (common word: in 28 chapters before its first)
