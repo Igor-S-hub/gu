@@ -19,3 +19,4 @@
 0775 | common_word | 唐妙 — Тан Мяо (common word: in 14 chapters before its first)
 0776 | common_word | 铁冠鹰力 — Сила железнохохлого орла (common word: in 5 chapters before its first)
 0783 | collision | 见面似相似 — Смутно знакомое лицо (ru already used for 见面似相识)
+0789 | common_word | 血幕 — кровавая завеса (common word: in 5 chapters before its first)
