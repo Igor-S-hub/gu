@@ -210,3 +210,10 @@ def test_phrase_does_not_match_inside_footnote_marks(repo):
     assert "Один[^1]." in tr(repo, 1)
     [rec] = read_flags(repo)
     assert rec["check"] == "note_review" and rec["chapter"] == 1
+
+
+def test_apply_keeps_the_in_volume_number_in_the_heading():
+    ch = Chapter(2, 52, 701, "t", ["春秋蝉飞。"], 100)
+    text = "## Глава 52. Заголовок\n\nОдин[^1].\n\n[^1]: Заметка\n"
+    new, _, _, _ = notes._apply(ch, text, [({"id": 1, "n": 1, "mark": 1}, ("delete", None, None))], None)
+    assert new.startswith("## Глава 52. Заголовок\n")

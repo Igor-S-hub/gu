@@ -157,7 +157,7 @@ def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]], tb: Termbase 
         for check, detail in sorted(_term_findings(ch, body, tb) - _term_findings(ch, before, tb)):
             m = re.match(r"\[(\d+)\]\s*(.*)", detail, re.S)
             flags.append(flag(check, ch.global_number, int(m.group(1)) if m else None, m.group(2) if m else detail))
-    new_text = mechanics.render_md(ch.global_number, parsed)  # renumbers the footnotes
+    new_text = mechanics.render_md(ch.number, parsed)  # renumbers the footnotes
     return (new_text if new_text != text else None), lines, flags, applied
 
 
