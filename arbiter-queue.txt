@@ -1,3 +1,5 @@
 0811 | objection | 凡草屋 — Хижина из простой травы — новое имя противопоставлено старому: «我更愿意叫它的原名——茅草屋»; переименование оговорено отдельно: «取名为凡草屋». Совпадающие варианты превращают реплику о переименовании в повтор.
 0816 | common_word | 虚化大阵 — великая формация бесплотности (common word: in 5 chapters before its first)
 0824 | alias | 血毒棠花 — яблоня ядовитой крови (suspected alias of 血毒棠)
+0829 | common_word | 赌斗 — поединок со ставками (common word: in 5 chapters before its first)
+0831 | common_word | 玄冰 — таинственный лёд (common word: in 7 chapters before its first)
