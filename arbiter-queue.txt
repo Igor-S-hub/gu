@@ -8,3 +8,4 @@
 0837 | common_word | 东方一族 — клан Дунфан (common word: in 26 chapters before its first)
 0838 | common_word | 准宗师 — старший мастер (common word: in 11 chapters before its first)
 0839 | common_word | 龙头 — Дракон (common word: in 6 chapters before its first)
+0846 | objection | 血神子 — дитя бога крови — В «就能得到一位血神子» счётное слово 位 относится к существу, полученному из кровного родича, тогда как применяемый для этого бессмертный гу назван отдельно: «在血神子仙蛊的力量下». Для существа нужен вариант без слова «гу».
