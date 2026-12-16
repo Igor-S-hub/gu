@@ -25,3 +25,7 @@ Observed at boundary 0800 on `好运`, `因祸得福`, `亲情` (cleaned by hand
 ## Acceptance
 
 Test: applying a note decision to an entry with a description yields no repeated description.
+
+## Comments
+
+2026-12-16: Recurred at boundary 0850 on 龙头 («Дракон») — the note again repeats the description. The pipeline fix is still needed.

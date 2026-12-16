@@ -16,3 +16,7 @@ Observed at boundary 0800:
 ## To decide
 
 Either apply local edits automatically (one LLM call per paragraph, like note_reviewer's phrase replacement, with hard checks), or make `arbiter_local` a blocking item in a human queue. The report also only mentions one paragraph while the same fix was needed in 4 paragraphs of the chapter.
+
+## Comments
+
+2026-12-16: Recurred at boundary 0850: the local edit for ch. 846 (vol4/197, paragraph 67, «гу Дитя крови» -> «гу Дитя бога крови») was not applied. Fixed by hand.

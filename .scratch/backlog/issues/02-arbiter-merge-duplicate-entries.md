@@ -23,3 +23,7 @@ Also: a `collision` item where both zh are forms of one name (e.g. №21 `见面
 ## Related: one entry, two spellings
 
 `竹君子` is a mortal gu in volume 1 (lowercase «бамбуковый благородный муж» by style) and an immortal rank-6 gu in volume 4 (capitalised «Бамбуковый благородный муж»). The termbase entry now holds the capitalised form, so a translator may capitalise later mortal uses. The termbase has no way to express "same zh, mortal vs immortal spelling"; a split into two entries (or a per-rank note the checks understand) is needed.
+
+## Comments
+
+2026-12-16: More duplicates found (different zh, same ru, should be aliases): 大手印/万我大手印, 星光仙蛊/星光, 消仙散元雨/消仙散云雨. Merged by hand.
