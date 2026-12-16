@@ -2,3 +2,4 @@
 0861 | common_word | 十地 — десять земель (common word: in 5 chapters before its first)
 0863 | objection | 血神子 — гу Дитя крови — В одном абзаце «虽然一直没有搜集到完整的血神子仙蛊方，但好歹也收录了一些血神子残方» краткая и полная формы относятся к одному гу: речь о полном и неполных рецептах.
 0864 | common_word | 羽飞 — Юй Фэй (common word: in 8 chapters before its first)
+0874 | common_word | 恶念 — злая мысль (common word: in 13 chapters before its first)
