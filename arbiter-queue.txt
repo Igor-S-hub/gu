@@ -4,3 +4,7 @@
 0829 | common_word | 赌斗 — поединок со ставками (common word: in 5 chapters before its first)
 0831 | common_word | 玄冰 — таинственный лёд (common word: in 7 chapters before its first)
 0833 | common_word | 忆念 — мысль воспоминаний (common word: in 6 chapters before its first)
+0837 | collision | 东方一族 — клан Дунфан (ru already used for 东方部族)
+0837 | common_word | 东方一族 — клан Дунфан (common word: in 26 chapters before its first)
+0838 | common_word | 准宗师 — старший мастер (common word: in 11 chapters before its first)
+0839 | common_word | 龙头 — Дракон (common word: in 6 chapters before its first)
