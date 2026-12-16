@@ -3,3 +3,4 @@
 0824 | alias | 血毒棠花 — яблоня ядовитой крови (suspected alias of 血毒棠)
 0829 | common_word | 赌斗 — поединок со ставками (common word: in 5 chapters before its first)
 0831 | common_word | 玄冰 — таинственный лёд (common word: in 7 chapters before its first)
+0833 | common_word | 忆念 — мысль воспоминаний (common word: in 6 chapters before its first)
