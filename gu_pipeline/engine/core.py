@@ -3,7 +3,7 @@ from __future__ import annotations
 import shlex
 from pathlib import Path
 
-from . import _codex
+from . import _claude, _codex
 from .types import BEFORE_CALL, WAITING, Invocation, Limits, Result
 from .store import input_hash, save_answer
 from .usage import append_usage
@@ -11,7 +11,7 @@ from .usage import append_usage
 DEFAULT_TIMEOUT = 3600  # seconds; a hung call counts as a network failure
 
 # Dispatch by движок: the only place that knows the private modules.
-_MODULES = {"codex": _codex}
+_MODULES = {"codex": _codex, "claude": _claude}
 
 
 def _module(engine: str):
