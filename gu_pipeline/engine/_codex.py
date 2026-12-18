@@ -148,7 +148,7 @@ def read_limits(mode: str, timeout: float = 60) -> Limits | None:  # always a fr
 
 # Failures are returned in `Result.failure`, never retried: the caller decides.
 def execute(inv: Invocation, timeout: float | None) -> Result:
-    code, out, err, duration = run_process(inv.argv, inv.stdin, timeout)
+    code, out, err, duration, _ = run_process(inv.argv, inv.stdin, timeout)
     text, session_id, tokens, error = parse_events(out)
     failure = None
     if code != 0 or error or text is None:

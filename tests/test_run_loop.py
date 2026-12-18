@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import subprocess
 
 import pytest
@@ -506,3 +509,84 @@ def test_after_a_refusal_unknown_limits_nap_and_recheck(repo):
     runner.run(cfg, chs, root, call=lambda inv, u, extra=None: answers.pop(0), limit_chapters=1,
                sleep=t.sleep, clock=t.clock, limits=Reads(ok(), None, None, ok(), ok()))
     assert t.sleeps == [300, 300]
+
+
+# --- a Claude step end-to-end through the gate, with a fake Claude CLI -------------------------------------------
+
+REAL_READ_LIMITS = engine.read_limits
+CLAUDE_FIX = Path(__file__).parent / "fixtures" / "claude"
+
+
+class FakeClaudeCli:
+    """Fake `claude` binary behind subprocess.run: `/usage` answers from `usages` in turn, a call answers `answers`."""
+
+    def __init__(self, monkeypatch, usages, answers):
+        self.usages, self.answers, self.asked = list(usages), list(answers), []
+
+        real_run = subprocess.run
+
+        def run(argv, **kw):
+            if argv[0] != "claude":  # git and the like
+                return real_run(argv, **kw)
+            if "/usage" in argv:
+                self.asked.append("usage")
+                return subprocess.CompletedProcess(argv, 0, self.usages.pop(0), "")
+            self.asked.append("call")
+            return subprocess.CompletedProcess(argv, 0, self.answers.pop(0), "")
+
+        monkeypatch.setattr(subprocess, "run", run)
+
+
+def claude_stream(text):
+    evs = [json.loads(l) for l in (CLAUDE_FIX / "stream_ok.jsonl").read_text(encoding="utf-8").splitlines()]
+    for e in evs:
+        if e["type"] == "result":
+            e["result"] = text
+    return "".join(json.dumps(e) + "\n" for e in evs)
+
+
+@pytest.fixture
+def claude_repo(repo, monkeypatch):
+    from gu_pipeline.engine import _claude
+    _claude.forget_limits()
+    monkeypatch.setattr(engine, "read_limits", REAL_READ_LIMITS)
+    root, cfg = repo
+    cfg = Config(cfg.batch_hanzi, cfg.style, {"translator": Step("claude", "m", "medium", root / "role.md")},
+                 term_check=False, limit=80, limit_week=80)
+    yield root, cfg
+    _claude.forget_limits()
+
+
+def test_claude_step_runs_through_the_gate_asking_usage_once_then_using_the_events(claude_repo, monkeypatch):
+    root, cfg = claude_repo
+    chs = chapters()
+    usage = (CLAUDE_FIX / "usage_ok.jsonl").read_text(encoding="utf-8")
+    cli = FakeClaudeCli(monkeypatch, [usage], [claude_stream(good_answer(chs[:2])), claude_stream(good_answer(chs[2:3]))])
+    t = FakeTime()
+    runner.run(cfg, chs, root, limit_chapters=3, sleep=t.sleep, clock=t.clock)
+    assert cli.asked == ["usage", "call", "call"] and t.sleeps == []
+    assert (root / "translation/ru/volume 1/1.md").exists() and (root / "translation/ru/volume 1/3.md").exists()
+
+
+def test_claude_step_naps_on_unknown_usage_asking_again_only_after_30_minutes(claude_repo, monkeypatch):
+    from gu_pipeline.engine import _claude
+    root, cfg = claude_repo
+    chs = chapters()
+    cli = FakeClaudeCli(monkeypatch, [(CLAUDE_FIX / "usage_null.jsonl").read_text(encoding="utf-8"),
+                                      (CLAUDE_FIX / "usage_ok.jsonl").read_text(encoding="utf-8")],
+                        [claude_stream(good_answer(chs[:2]))])
+    t = FakeTime()
+    monkeypatch.setattr(_claude, "_now", t.clock)
+    runner.run(cfg, chs, root, limit_chapters=1, sleep=t.sleep, clock=t.clock)
+    assert cli.asked == ["usage", "usage", "call"] and t.sleeps == [300] * 6
+
+
+def test_claude_usage_limit_refusal_waits_and_restarts_without_a_redundant_usage_request(claude_repo, monkeypatch):
+    root, cfg = claude_repo
+    chs = chapters()
+    refused = claude_stream("You've hit your session limit · resets 3pm").replace('"is_error": false', '"is_error": true')
+    cli = FakeClaudeCli(monkeypatch, [(CLAUDE_FIX / "usage_ok.jsonl").read_text(encoding="utf-8")],
+                        [refused, claude_stream(good_answer(chs[:2]))])
+    t = FakeTime()
+    runner.run(cfg, chs, root, limit_chapters=1, sleep=t.sleep, clock=t.clock)
+    assert cli.asked == ["usage", "call", "call"] and t.sleeps == [300]
