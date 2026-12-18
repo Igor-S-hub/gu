@@ -102,13 +102,27 @@ def test_failed_call_writes_no_store_and_no_hash(fake, tmp_path):
     assert engine.load_answer(usage, "sid-1") is None
 
 
-def test_unreadable_role_file_writes_no_hash_and_no_store(fake, tmp_path):
+def test_unreadable_role_file_is_an_error_before_the_call(fake, tmp_path):
     i = inv(tmp_path)
     (tmp_path / "role.md").unlink()
     usage = tmp_path / "usage.jsonl"
+    with pytest.raises(ValueError):
+        engine.run(i, usage)
+    assert fake.calls == [] and not usage.exists()
+
+
+def test_role_file_changed_during_the_call_does_not_change_the_recorded_hash(fake, tmp_path):
+    i = inv(tmp_path)
+    before = engine.input_hash(i)
+    fake.execute = lambda inv_, timeout: (tmp_path / "role.md").write_text("changed") and fake.result
+    usage = tmp_path / "usage.jsonl"
     engine.run(i, usage)
-    assert "input_hash" not in json.loads(usage.read_text())
-    assert engine.load_answer(usage, "sid-1") is None
+    assert json.loads(usage.read_text())["input_hash"] == before
+
+
+def test_bad_session_id_is_not_saved(tmp_path):
+    with pytest.raises(ValueError):
+        engine.save_answer(tmp_path / "usage.jsonl", "../x", "a")
 
 
 def test_dry_run_writes_no_store(fake, tmp_path):

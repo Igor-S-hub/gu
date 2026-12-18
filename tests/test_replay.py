@@ -136,7 +136,7 @@ def test_a_failed_first_answer_of_this_run_is_not_replayed_by_the_retry(repo, tm
     root, cfg = repo
     answers, seen = [good_answer(chs()), "not in the form", NEW], []
 
-    def call(inv, usage_path, extra=None):  # a real engine call: it leaves a usage record and a rollout
+    def call(inv, usage_path, extra=None):  # a real engine call: it leaves a usage record and a stored answer
         seen.append(inv.step)
         a = answers.pop(0)
         seed(root, f"live-{len(seen)}", inv, a)

@@ -13,11 +13,11 @@ def store_dir(usage_path: Path | str) -> Path:
     return Path(usage_path).parent / STORE_DIRNAME
 
 
-# sha256 of the role text (trailing whitespace stripped) + NUL + stdin; None when the role file cannot be read.
-def input_hash(inv: Invocation) -> str | None:
+# sha256 of the role text (trailing whitespace stripped) + NUL + stdin; raises when the role file cannot be read.
+def input_hash(inv: Invocation) -> str:
     role = role_text(inv)
     if role is None:
-        return None
+        raise ValueError(f"role file of {inv.step} is unreadable: {inv.role_file}")
     return hashlib.sha256((role + "\0" + inv.stdin).encode("utf-8")).hexdigest()
 
 
@@ -29,7 +29,13 @@ def role_text(inv: Invocation) -> str | None:
         return None
 
 
+def _valid_id(session_id: str | None) -> bool:
+    return bool(session_id) and "/" not in session_id and "\\" not in session_id and not session_id.startswith(".")
+
+
 def save_answer(usage_path: Path | str, session_id: str, text: str) -> None:
+    if not _valid_id(session_id):
+        raise ValueError(f"bad session id {session_id!r}")
     d = store_dir(usage_path)
     d.mkdir(exist_ok=True)
     with open(d / f"{session_id}.txt", "w", encoding="utf-8", newline="") as f:
@@ -39,7 +45,7 @@ def save_answer(usage_path: Path | str, session_id: str, text: str) -> None:
 # The stored answer of a session, or None when absent or unreadable. Never raises.
 def load_answer(usage_path: Path | str, session_id: str | None) -> str | None:
     try:
-        if not session_id or "/" in session_id or "\\" in session_id or session_id.startswith("."):
+        if not _valid_id(session_id):
             return None
         with open(store_dir(usage_path) / f"{session_id}.txt", encoding="utf-8", newline="") as f:
             return f.read()

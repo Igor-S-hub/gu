@@ -267,8 +267,6 @@ class _Replay:
         cutoff = self._cutoff()
         flagged = {r.get("session_id") for r in _jsonl(self.root / "flags.jsonl")}
         want = engine.input_hash(inv)
-        if want is None:
-            return None
         fits = []
         for r in _jsonl(self.usage_path):
             sid = r.get("session_id")
