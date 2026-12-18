@@ -18,7 +18,7 @@ def chs():
 
 @pytest.fixture(autouse=True)
 def no_real_codex(monkeypatch):
-    monkeypatch.setattr(engine, "read_limits", lambda: engine.Limits(win(1), win(1, mins=10080)))
+    monkeypatch.setattr(engine, "read_limits", lambda eng, mode: engine.Limits(win(1), win(1)))
 
 
 def git(root, *a):

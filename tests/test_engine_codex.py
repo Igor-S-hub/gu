@@ -91,8 +91,8 @@ def test_parse_rate_limits_real_response_shape():
         "secondary": {"usedPercent": 0, "windowDurationMins": 10080, "resetsAt": 1796988206},
         "planType": "plus"}, "rateLimitResetCredits": {"availableCount": 1}}}
     lim = _codex.parse_rate_limits(resp)
-    assert (lim.primary.used_percent, lim.primary.window_mins, lim.primary.resets_at) == (2, 300, 1796528152)
-    assert (lim.secondary.used_percent, lim.secondary.window_mins) == (0, 10080)
+    assert (lim.primary.used_percent, lim.primary.resets_at) == (2, 1796528152)
+    assert (lim.secondary.used_percent, lim.secondary.resets_at) == (0, 1796988206)
 
 
 def test_parse_rate_limits_rejects_unexpected_shape():

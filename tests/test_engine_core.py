@@ -71,11 +71,22 @@ def test_dry_run_prints_and_does_not_run(fake, tmp_path, capsys):
 
 
 def test_read_limits_dispatches(monkeypatch):
-    lim = engine.Limits(engine.Window(1, 300, 2), engine.Window(3, 10080, 4))
-    mod = FakeModule(None)
-    mod.read_limits = lambda timeout: lim
+    lim = engine.Limits(engine.Window(1, 2), engine.Window(3, 4))
+    mod, modes = FakeModule(None), []
+    mod.read_limits = lambda mode, timeout: modes.append(mode) or lim
     monkeypatch.setitem(core._MODULES, "fake", mod)
-    assert engine.read_limits(engine="fake") is lim
+    assert engine.read_limits("fake", engine.BEFORE_CALL) is lim
+    assert engine.read_limits("fake", engine.WAITING) is lim
+    assert modes == ["before_call", "waiting"]
+    with pytest.raises(ValueError):
+        engine.read_limits("fake", "sometime")
+    with pytest.raises(ValueError):
+        engine.read_limits("nope", engine.WAITING)
+
+
+def test_read_limits_has_no_default_engine_or_mode():
+    with pytest.raises(TypeError):
+        engine.read_limits()
 
 
 def test_successful_call_writes_input_hash_and_the_answer_store(fake, tmp_path):

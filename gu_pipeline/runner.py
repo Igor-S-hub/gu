@@ -300,7 +300,7 @@ def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay: 
     if replay and (hit := replay.find(inv, extra)):  # no engine call, so no limit gate and no usage record
         ledger.replay_line(inv.step, hit)
         return hit
-    lim = _gate(cfg.limit_thresholds, limits, sleep, clock)
+    lim = _gate(cfg.limit_thresholds, limits, inv.engine, sleep, clock)
     res = _call_with_retry(call, inv, usage_path, {**extra, **_used_percent(lim)}, sleep)
     if replay and res.session_id:
         replay.live.add(res.session_id)
@@ -308,20 +308,19 @@ def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay: 
         if replay:
             replay.reset()
         print(f"    usage limit hit mid-{inv.step}, unit discarded: {res.failure.message[:200]}", flush=True)
-        _wait_after_limit_error(cfg.limit_thresholds, limits, sleep, clock)
+        _gate(cfg.limit_thresholds, limits, inv.engine, sleep, clock, refused=True)
         raise LimitRestart
     return res
-
-
-RESET_MARGIN = 120.0
 
 
 def _used_percent(lim: engine.Limits) -> dict:
     return {"usedPercent": {"5h": lim.primary.used_percent, "week": lim.secondary.used_percent}}
 
 
-# Waits are cut into naps of at most CHECK_EVERY, measured against the wall clock: time.sleep runs on the monotonic
-# clock, which stops during system suspend, so one long sleep would oversleep by the suspend's length.
+# The gate is one loop, before a call and after a usage-limit failure alike: read the limits of the step's engine;
+# if both windows are under their thresholds (known limits only), go; otherwise print a ledger line, nap CHECK_EVERY
+# and read again in waiting mode. The nap is cut into sleeps measured against the wall clock: time.sleep runs on the
+# monotonic clock, which stops during system suspend, so one long sleep would oversleep by the suspend's length.
 CHECK_EVERY = 300.0
 
 
@@ -329,46 +328,30 @@ def _over(thresholds: dict[str, float], lim: engine.Limits) -> list:
     return [(n, w) for n, w in lim.windows() if w.used_percent >= thresholds[n]]
 
 
-def _target(over: list) -> tuple[str, engine.Window, float]:
-    name, win = max(over, key=lambda nw: nw[1].resets_at)
-    return name, win, win.resets_at + RESET_MARGIN
-
-
-def _read(limits) -> engine.Limits:
+def _read(limits, engine_name: str, mode: str) -> engine.Limits | None:
     try:
-        return limits()
+        return limits(engine_name, mode)
     except engine.LimitReadError as e:
         raise HardStop(f"limit read: {e}") from e
 
 
-# Limits are re-read after every nap; the ЛИМИТ line is printed only when the wait target changes. A read that fails
-# before the target time is ignored (the network may still be down right after resume); after it, it stops the run.
-def _gate(thresholds: dict[str, float], limits, sleep, clock) -> engine.Limits:
-    lim, until = _read(limits), None
-    while True:
-        over = _over(thresholds, lim)
-        if not over:
-            return lim
-        name, win, new_until = _target(over)
-        if new_until != until:
-            until = new_until
-            ledger.limit_wait_line(name, win.used_percent, win.resets_at, until)
-        sleep(min(CHECK_EVERY, max(RESET_MARGIN, until - clock())))  # a stale resetsAt must not cause a tight loop
-        try:
-            lim = limits()
-        except engine.LimitReadError as e:
-            if clock() >= until:
-                raise HardStop(f"limit read: {e}") from e
-
-
-def _wait_after_limit_error(thresholds: dict[str, float], limits, sleep, clock) -> None:
-    lim = _read(limits)
-    over = _over(thresholds, lim) or [max(lim.windows(), key=lambda nw: nw[1].used_percent)]
-    name, win, until = _target(over)
-    ledger.limit_wait_line(name, win.used_percent, win.resets_at, until)
-    deadline = max(until, clock() + RESET_MARGIN)
+def _nap(sleep, clock) -> None:
+    deadline = clock() + CHECK_EVERY
     while (left := deadline - clock()) > 0:
         sleep(min(CHECK_EVERY, left))
+
+
+def _gate(thresholds: dict[str, float], limits, engine_name: str, sleep, clock, refused: bool = False) -> engine.Limits:
+    """`refused`: the engine just refused the call, so at least one nap precedes the next call."""
+    lim = _read(limits, engine_name, engine.WAITING if refused else engine.BEFORE_CALL)
+    while True:
+        over = _over(thresholds, lim) if lim else []
+        if lim and not over and not refused:
+            return lim
+        ledger.limit_wait_line(engine_name, lim, over, CHECK_EVERY)
+        _nap(sleep, clock)
+        refused = False
+        lim = _read(limits, engine_name, engine.WAITING)
 
 
 BACKOFF_FIRST, BACKOFF_MAX, PROGRESS_EVERY = 5.0, 60.0, 300.0
