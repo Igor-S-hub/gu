@@ -1,9 +1,7 @@
-# Pipeline config. A pilot variant is a branch that differs only in this file.
-# Paths are relative to this file. The run refuses to start if a role file or style.md is missing.
-batch_hanzi = 7000
-limit_5h = 98  # percent of the 5-hour window at which the run waits for its reset
-limit_week = 99.9  # percent of the weekly window at which the run waits for its reset
-plot_limit_tokens = 2500  # карточка plot limit (estimated tokens)
+batch_hanzi = 12000
+limit = 50  # percent of the 5-hour window at which the run waits for its reset
+limit_week = 70  # percent of the weekly window at which the run waits for its reset
+plot_limit_tokens = 3500  # карточка plot limit (estimated tokens)
 arbiter_period = 50  # the арбитр runs at the first пачка boundary reaching each multiple of this глава number
 style = "style.md"
 core_size = 15  # ядро of a volume: the entries in the most глав of the volume, fixed at its first пачка (core.txt)
@@ -11,7 +9,8 @@ common_word_chapters = 5  # a new term whose zh is in this many earlier ориг
 note_review = true  # рецензент примечаний at the арбитр boundary (needs [steps.note_reviewer])
 
 [steps.translator]
-model = "gpt-6.2-sol"
+engine = "claude"
+model = "claude-sonnet-5-5"
 effort = "medium"
 role_file = "roles/translator.md"
 
@@ -19,18 +18,21 @@ role_file = "roles/translator.md"
 # Needs [steps.plot_shrink] too.
 # plot_limit_tokens: cheap estimate, 1 token per CJK char and per 3 other chars (card.estimate_tokens).
 [steps.chronicler]
-model = "gpt-6.2-sol"
+engine = "claude"
+model = "claude-sonnet-5-5"
 effort = "medium"
 role_file = "roles/chronicler.md"
 
 [steps.plot_shrink]
-model = "gpt-6.2-sol"
+engine = "claude"
+model = "claude-sonnet-5-5"
 effort = "medium"
 role_file = "roles/plot_shrink.md"
 
 # Soft term check and правка (term_check = true by default).
 [steps.pravka]
-model = "gpt-6.2-sol"
+engine = "claude"
+model = "claude-sonnet-5-5"
 effort = "medium"
 role_file = "roles/pravka.md"
 
@@ -38,17 +40,20 @@ role_file = "roles/pravka.md"
 # Needs [steps.retropravka] too.
 # arbiter_period (top of the file, default 50): the арбитр runs at the first пачка boundary reaching each multiple.
 [steps.arbiter]
-model = "gpt-6.2-sol"
+engine = "claude"
+model = "claude-sonnet-5-5"
 effort = "medium"
 role_file = "roles/arbiter.md"
 
 [steps.retropravka]
-model = "gpt-6.2-sol"
+engine = "claude"
+model = "claude-sonnet-5-5"
 effort = "medium"
 role_file = "roles/retropravka.md"
 
 # Рецензент примечаний: runs after the арбитр on the same boundary; off with `note_review = false`.
 [steps.note_reviewer]
-model = "gpt-6.2-sol"
+engine = "claude"
+model = "claude-sonnet-5-5"
 effort = "medium"
 role_file = "roles/note_reviewer.md"
