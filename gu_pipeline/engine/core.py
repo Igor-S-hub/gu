@@ -5,6 +5,7 @@ from pathlib import Path
 
 from . import _codex
 from .types import Invocation, Limits, Result
+from .store import input_hash, save_answer
 from .usage import append_usage
 
 DEFAULT_TIMEOUT = 3600  # seconds; a hung call counts as a network failure
@@ -37,5 +38,9 @@ def run(inv: Invocation, usage_path: Path | str = "usage.jsonl", dry_run: bool =
         print(shlex.join(inv.argv) + "  <<< " + repr(inv.stdin[:80]))
         return None
     res = _module(inv.engine).execute(inv, timeout)
-    append_usage(Path(usage_path), inv, res, extra)
+    # Only a successful real call enters the replay store.
+    h = input_hash(inv) if not res.failure and res.session_id and isinstance(res.text, str) else None
+    if h:
+        save_answer(usage_path, res.session_id, res.text)
+    append_usage(Path(usage_path), inv, res, extra, h)
     return res

@@ -7,7 +7,8 @@ from pathlib import Path
 from .types import Invocation, Result
 
 
-def append_usage(path: Path, inv: Invocation, res: Result, extra: dict | None = None) -> None:
+def append_usage(path: Path, inv: Invocation, res: Result, extra: dict | None = None,
+                 input_hash: str | None = None) -> None:
     record = {
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         **(extra or {}),
@@ -18,5 +19,7 @@ def append_usage(path: Path, inv: Invocation, res: Result, extra: dict | None = 
         "session_id": res.session_id,
         "failure": res.failure.kind if res.failure else None,
     }
+    if input_hash is not None:
+        record["input_hash"] = input_hash
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")

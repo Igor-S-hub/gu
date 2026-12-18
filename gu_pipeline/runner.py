@@ -113,12 +113,12 @@ def _dry_run_batch(cfg: Config, root: Path, usage_path: Path, batch: list[Chapte
 def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         limit_chapters: int | None = None, dry_run: bool = False,
         usage_path: Path | str | None = None, first: int | None = None, last: int | None = None,
-        sleep=time.sleep, clock=time.time, limits=None, sessions_dir: Path | str | None = None) -> int:
+        sleep=time.sleep, clock=time.time, limits=None) -> int:
     root, usage_path, step, style, limits = _context(cfg, root, usage_path, limits)
     if not dry_run:
         _discard_drafts(root)
     done = 0
-    replay = _Replay(root, usage_path, sessions_dir)
+    replay = _Replay(root, usage_path)
     step_call = lambda inv, extra: _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay)
     if not dry_run:  # a missed арбитр run is caught up first
         left = pending(chapters, root)
@@ -231,12 +231,11 @@ DATA_PATHS = (OUT_DIR, TERMBASE_FILE, QUEUE_FILE, card.PLOT_FILE, card.CHARACTER
 UNIT_KEYS = ("batch", "chapter", "boundary")
 
 
-# Replay of finished Codex sessions of an uncommitted unit (killed run, or a restart after a usage limit): a step is
-# answered from the rollout of an earlier session when its prompt equals the stdin of the call exactly (verified on
-# real rollouts: the stored user message is the stdin byte for byte) and the session ran with the same model, effort
-# and role file text (stored stripped); a rollout without the role text is not replayed. Only successful, non-probe
-# sessions made after the last commit of translation data, and not named in flags.jsonl (those caused a hard stop),
-# are candidates.
+# Replay of finished sessions of an uncommitted unit (killed run, or a restart after a usage limit): a step is
+# answered from the replay store (`engine.store`: the answer text by session id, next to usage.jsonl) when an earlier
+# usage record has the same step, `input_hash` (role text + stdin), model, effort and unit keys. Records without
+# `input_hash` are never replayed. Only successful, non-probe sessions made after the last commit of translation
+# data, and not named in flags.jsonl (those caused a hard stop), are candidates.
 # `used` holds the sessions replayed in this attempt (a retry of the same prompt must reach the engine); `live` holds
 # those of real calls in this attempt (the chronicler retry would otherwise replay its own first answer). Both are
 # cleared when the unit restarts. Any problem means "no replay": it never stops the run.
@@ -244,8 +243,8 @@ UNIT_KEYS = ("batch", "chapter", "boundary")
 # (their ts is newer than the last data commit); to redo a unit with fresh sessions use `git revert` or delete the
 # files and commit.
 class _Replay:
-    def __init__(self, root: Path, usage_path: Path, sessions_dir: Path | str | None = None):
-        self.root, self.usage_path, self.sessions_dir = root, usage_path, sessions_dir
+    def __init__(self, root: Path, usage_path: Path):
+        self.root, self.usage_path = root, usage_path
         self.used: set[str] = set()
         self.live: set[str] = set()
 
@@ -267,23 +266,23 @@ class _Replay:
     def _find(self, inv: engine.Invocation, extra: dict) -> engine.Result | None:
         cutoff = self._cutoff()
         flagged = {r.get("session_id") for r in _jsonl(self.root / "flags.jsonl")}
-        role = engine.role_text(inv)
-        if role is None:
+        want = engine.input_hash(inv)
+        if want is None:
             return None
         fits = []
         for r in _jsonl(self.usage_path):
             sid = r.get("session_id")
             if (sid and r.get("failure") is None and not r.get("probe") and r.get("step") == inv.step
                     and sid not in flagged | self.used | self.live
-                    and r.get("model") == inv.model and r.get("effort") == inv.effort
+                    and r.get("input_hash") == want and r.get("model") == inv.model and r.get("effort") == inv.effort
                     and all(r.get(k) == extra.get(k) for k in UNIT_KEYS)
                     and datetime.fromisoformat(r["ts"]) > cutoff):
                 fits.append((r["ts"], sid))
         for _, sid in sorted(fits, reverse=True):  # the latest answer first
-            rollout = engine.read_session(sid, self.sessions_dir)
-            if rollout and rollout[0] == inv.stdin and rollout[2] is not None and rollout[2].strip() == role:
+            answer = engine.load_answer(self.usage_path, sid)
+            if answer is not None:
                 self.used.add(sid)
-                return engine.Result(rollout[1], sid, engine.Tokens(), 0, 0.0)
+                return engine.Result(answer, sid, engine.Tokens(), 0, 0.0)
         return None
 
 
