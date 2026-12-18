@@ -93,6 +93,64 @@ def test_unknown_step_key_is_a_config_error_naming_it(tmp_path):
         config.load(write_cfg(tmp_path, step_extra="temperature = 1\n"))
 
 
+@pytest.mark.parametrize("top", ["limit = \"98\"\nlimit_week = 99.9\n", "limit = true\nlimit_week = 99.9\n",
+                                 "limit = 98\nlimit_week = [1]\n"])
+def test_numeric_values_must_be_numbers(tmp_path, top):
+    with pytest.raises(config.ConfigError, match="limit"):
+        config.load(write_cfg(tmp_path, top=top))
+
+
+def test_integer_key_rejects_float_and_bool_and_string(tmp_path):
+    for bad in ("2.5", "true", '"5"'):
+        with pytest.raises(config.ConfigError, match="core_size"):
+            config.load(write_cfg(tmp_path, top=f"limit = 98\nlimit_week = 99.9\ncore_size = {bad}\n"))
+
+
+def test_limit_accepts_int_and_float(tmp_path):
+    assert config.load(write_cfg(tmp_path, top="limit = 98\nlimit_week = 99.5\n")).limit == 98.0
+
+
+@pytest.mark.parametrize("flag", ["term_check", "note_review", "card", "arbiter"])
+@pytest.mark.parametrize("bad", ['"no"', "0", "[1]"])
+def test_boolean_flags_must_be_booleans(tmp_path, flag, bad):
+    with pytest.raises(config.ConfigError, match=flag):
+        config.load(write_cfg(tmp_path, top=f"limit = 98\nlimit_week = 99.9\n{flag} = {bad}\n", optouts=""))
+
+
+def test_unknown_step_name_is_a_config_error_naming_it(tmp_path):
+    path = write_cfg(tmp_path)
+    path.write_text(path.read_text() + '[steps.note_reviewr]\nengine = "codex"\nmodel = "m"\neffort = "low"\n'
+                    'role_file = "roles/t.md"\n')
+    with pytest.raises(config.ConfigError, match="note_reviewr"):
+        config.load(path)
+
+
+def test_steps_and_each_step_must_be_tables(tmp_path):
+    path = write_cfg(tmp_path)
+    path.write_text(path.read_text().replace("[steps.pravka]", "[steps]\npravka = 3\n[steps.x]", 1)
+                    .split("[steps.x]")[0])
+    with pytest.raises(config.ConfigError, match="pravka"):
+        config.load(path)
+    path.write_text('batch_hanzi = 1\nstyle = "style.md"\nlimit = 1\nlimit_week = 1\nsteps = 5\n')
+    with pytest.raises(config.ConfigError, match="steps"):
+        config.load(path)
+
+
+@pytest.mark.parametrize("key", ["engine", "model", "effort", "role_file"])
+@pytest.mark.parametrize("bad", ['""', "3", "[1]"])
+def test_step_values_must_be_non_empty_strings(tmp_path, key, bad):
+    path = write_cfg(tmp_path)
+    lines = [f"{key} = {bad}" if l.startswith(key + " =") else l for l in path.read_text().split("\n")]
+    path.write_text("\n".join(lines))
+    with pytest.raises(config.ConfigError, match=key):
+        config.load(path)
+
+
+def test_all_unknown_top_level_keys_are_reported(tmp_path):
+    with pytest.raises(config.ConfigError, match="limit_5h.*limit_threshold"):
+        config.load(write_cfg(tmp_path, top="limit = 98\nlimit_week = 99.9\nlimit_5h = 1\nlimit_threshold = 2\n"))
+
+
 def test_yo_removed_everywhere_and_orphan_definition_dropped():
     out = mechanics.render_md(1, parsed([(1, "Ёж[^2].")], title="Всё", notes=[(2, "Ещё."), (5, "Сирота.")]))
     assert "ё" not in out.lower() and "Сирота" not in out
