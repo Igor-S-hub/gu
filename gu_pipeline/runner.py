@@ -320,7 +320,7 @@ def _used_percent(lim: engine.Limits) -> dict:
 # The gate is one loop, before a call and after a usage-limit failure alike: read the limits of the step's engine;
 # if both windows are under their thresholds (known limits only), go; otherwise print a ledger line, nap CHECK_EVERY
 # and read again in waiting mode. The nap is cut into sleeps measured against the wall clock: time.sleep runs on the
-# monotonic clock, which stops during system suspend, so one long sleep would oversleep by the suspend's length.
+# monotonic clock, which stops during system suspend, so after a resume the nap ends no later than CHECK_EVERY.
 CHECK_EVERY = 300.0
 
 

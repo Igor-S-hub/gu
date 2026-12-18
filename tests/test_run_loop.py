@@ -17,7 +17,7 @@ def win(used, resets=1000.0):
 
 
 class FakeTime:
-    """Wall clock that advances by each sleep; `jump` adds time no sleep accounts for (a system suspend)."""
+    """Wall clock that advances by each sleep."""
 
     def __init__(self, now=0.0):
         self.now, self.sleeps = now, []
@@ -300,12 +300,6 @@ def test_killed_mid_batch_leaves_committed_untouched_and_restart_redoes_batch(re
     assert not list(root.glob(".pipeline-tmp-*")) and not (root / "state.json").exists()
 
 
-
-
-
-
-
-
 def test_usage_jsonl_records_used_percent_of_both_windows(repo):
     import json
     root, cfg = repo
@@ -322,10 +316,6 @@ def test_usage_jsonl_records_used_percent_of_both_windows(repo):
     inv = engine.build_invocation("translator", root / "role.md", "m", "medium", "x", engine="codex")
     engine.append_usage(p, inv, engine.Result("t", "s", engine.Tokens(), 0, 1), seen_extra[0])
     assert json.loads(p.read_text())["usedPercent"] == {"5h": 12.5, "week": 34}
-
-
-
-
 
 
 def test_usage_limit_in_a_later_step_discards_the_whole_pachka_and_redoes_it_from_the_translator(repo):
@@ -464,6 +454,15 @@ def test_malformed_limit_payload_is_a_hard_stop(repo):
     with pytest.raises(runner.HardStop, match="bad payload"):  # also while waiting
         runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
                    sleep=t.sleep, clock=t.clock, limits=Reads(None, engine.LimitReadError("bad payload")))
+
+
+def test_unknown_limits_while_waiting_nap_again_not_stop(repo):
+    root, cfg = repo
+    chs = chapters()
+    t = FakeTime()
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
+               sleep=t.sleep, clock=t.clock, limits=Reads(engine.Limits(win(99), win(1)), None, None, ok()))
+    assert t.sleeps == [300, 300, 300]
 
 
 def test_usage_limit_error_discards_the_unit_naps_and_runs_the_same_loop(repo, capsys):

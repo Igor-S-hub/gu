@@ -111,8 +111,9 @@ def parse_rate_limits(response: dict) -> Limits:
 
 
 # Only `account/rateLimits/read` is ever sent: the reset-credit data is ignored and nothing that could spend a
-# credit is called.
-def read_limits(mode: str, timeout: float = 60) -> Limits:  # always a fresh read: both modes alike
+# credit is called. No payload (timeout, app-server closed without answering, pipe errors, a JSON-RPC `error`) means
+# the limits are unknown: None. A malformed response and a missing binary are errors.
+def read_limits(mode: str, timeout: float = 60) -> Limits | None:  # always a fresh read: both modes alike
     msgs = [{"id": 1, "method": "initialize",
              "params": {"clientInfo": {"name": "gu_pipeline", "title": "gu_pipeline", "version": "0"}}},
             {"method": "initialized"},
@@ -134,11 +135,11 @@ def read_limits(mode: str, timeout: float = 60) -> Limits:  # always a fresh rea
                 continue
             if msg.get("id") == 2:
                 if "error" in msg:
-                    raise LimitReadError(str(msg["error"])[:300])
+                    return None
                 return parse_rate_limits(msg)
-        raise LimitReadError("app-server closed without answering (or timed out)")
-    except OSError as e:
-        raise LimitReadError(str(e)) from e
+        return None
+    except OSError:
+        return None
     finally:
         timer.cancel()
         proc.kill()

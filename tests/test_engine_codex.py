@@ -1,3 +1,4 @@
+import io
 import json
 import subprocess
 
@@ -98,3 +99,42 @@ def test_parse_rate_limits_real_response_shape():
 def test_parse_rate_limits_rejects_unexpected_shape():
     with pytest.raises(engine.LimitReadError):
         _codex.parse_rate_limits({"id": 2, "result": {"rateLimits": {"primary": None}}})
+
+
+class FakeProc:
+    def __init__(self, lines):
+        self.stdin, self.stdout = io.StringIO(), iter(lines)
+
+    def kill(self):
+        pass
+
+    def wait(self):
+        pass
+
+
+def _popen(monkeypatch, lines):
+    monkeypatch.setattr(_codex.subprocess, "Popen", lambda *a, **k: FakeProc(lines))
+
+
+def test_read_limits_closed_without_answer_or_timeout_is_unknown(monkeypatch):
+    _popen(monkeypatch, [json.dumps({"id": 1, "result": {}}) + "\n"])
+    assert _codex.read_limits("waiting", 1) is None
+
+
+def test_read_limits_jsonrpc_error_is_unknown(monkeypatch):
+    _popen(monkeypatch, [json.dumps({"id": 2, "error": {"message": "unauthorized"}}) + "\n"])
+    assert _codex.read_limits("before_call", 1) is None
+
+
+def test_read_limits_malformed_response_is_an_error(monkeypatch):
+    _popen(monkeypatch, [json.dumps({"id": 2, "result": {"rateLimits": {"primary": None}}}) + "\n"])
+    with pytest.raises(engine.LimitReadError):
+        _codex.read_limits("waiting", 1)
+
+
+def test_read_limits_missing_binary_is_an_error(monkeypatch):
+    def boom(*a, **k):
+        raise FileNotFoundError("codex")
+    monkeypatch.setattr(_codex.subprocess, "Popen", boom)
+    with pytest.raises(engine.LimitReadError):
+        _codex.read_limits("waiting", 1)
