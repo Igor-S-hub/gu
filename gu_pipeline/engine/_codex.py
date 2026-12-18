@@ -7,7 +7,6 @@ import threading
 import time
 from pathlib import Path
 
-from ..config import check_effort
 from .types import Failure, Invocation, LimitReadError, Limits, Result, Tokens, Window
 
 # Observed on codex-cli 0.174.0. `codex exec --json` prints one event per line: `thread.started` (thread_id =
@@ -39,7 +38,7 @@ CONFIG_OVERRIDES = [
 
 def shared_overrides(role_file: Path, effort: str) -> list[str]:
     args: list[str] = []
-    for c in [f"model_reasoning_effort={check_effort(effort)}",
+    for c in [f"model_reasoning_effort={effort}",
               f"model_instructions_file={Path(role_file).resolve()}", *CONFIG_OVERRIDES]:
         args += ["-c", c]
     for f in DISABLED_FEATURES:

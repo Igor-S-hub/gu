@@ -106,7 +106,7 @@ def _dry_run_batch(cfg: Config, root: Path, usage_path: Path, batch: list[Chapte
     for name, note in later:
         st = cfg.steps[name]
         print(f"    then {name}{note}:")
-        engine.run(engine.build_invocation(name, st.role_file, st.model, st.effort, PLACEHOLDER, cwd=root),
+        engine.run(engine.build_invocation(name, st.role_file, st.model, st.effort, PLACEHOLDER, cwd=root, engine=st.engine),
                    usage_path, dry_run=True)
 
 
@@ -136,7 +136,7 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
                 "translator", step.role_file, step.model, step.effort,
                 prompt.translator(style, batch, _previous(chapters, batch[0], root), terms,
                                   _load_card(cfg, root), _core(cfg, chapters, root, terms, batch[0].volume)[0]),
-                cwd=root)
+                cwd=root, engine=step.engine)
             _dry_run_batch(cfg, root, usage_path, batch, inv)
             done += len(batch)
             continue
@@ -153,7 +153,7 @@ def _translate_batch(cfg: Config, chapters: list[Chapter], batch: list[Chapter],
     core, core_text = _core(cfg, chapters, root, terms, batch[0].volume)
     inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
                                   prompt.translator(style, batch, _previous(chapters, batch[0], root), terms, card_now,
-                                                    core), cwd=root)
+                                                    core), cwd=root, engine=step.engine)
     res = step_call(inv, {"batch": [c.global_number for c in batch]})
     ledger.step_line("translator", res)
     try:
@@ -187,7 +187,7 @@ def probe(cfg: Config, chapters: list[Chapter], root: Path | str, volume: int, n
     def work():
         inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
                                       prompt.translator(style, batch, _previous(chapters, ch, root), terms, card.Card(),
-                                                        core), cwd=root)
+                                                        core), cwd=root, engine=step.engine)
         res = step_call(inv, {"batch": [ch.global_number]})
         ledger.step_line("translator", res)
         parsed, flags = _validate(batch, res,
@@ -418,7 +418,7 @@ def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
     rows = card_now.find(prompt.original_text(batch))
     step, extra = cfg.steps["chronicler"], {"batch": [c.global_number for c in batch]}
     inv = engine.build_invocation("chronicler", step.role_file, step.model, step.effort,
-                                  prompt.chronicler(card_now, rows, batch, parsed), cwd=root)
+                                  prompt.chronicler(card_now, rows, batch, parsed), cwd=root, engine=step.engine)
     new, err = None, ""
     for _ in range(2):
         res = step_call(inv, extra)
@@ -437,7 +437,7 @@ def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
     if card.estimate_tokens(new.plot) > limit:
         step = cfg.steps["plot_shrink"]
         inv = engine.build_invocation("plot_shrink", step.role_file, step.model, step.effort,
-                                      prompt.plot_shrink(new.plot, limit), cwd=root)
+                                      prompt.plot_shrink(new.plot, limit), cwd=root, engine=step.engine)
         res = step_call(inv, extra)
         ledger.step_line("plot_shrink", res)
         if res.failure:
@@ -533,7 +533,7 @@ def _soft_pass(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
         if remarks:
             step = cfg.steps["pravka"]
             inv = engine.build_invocation("pravka", step.role_file, step.model, step.effort,
-                                          prompt.pravka(style, terms, ch, p, remarks, core), cwd=root)
+                                          prompt.pravka(style, terms, ch, p, remarks, core), cwd=root, engine=step.engine)
             res = step_call(inv, {"chapter": ch.global_number})
             ledger.step_line("pravka", res)
             if _apply_pravka(res, p, {n for n, _ in remarks}):

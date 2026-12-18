@@ -36,9 +36,9 @@ def repo(tmp_path):
     git(tmp_path, "config", "user.name", "t")
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-qm", "init")
-    steps = {"translator": Step("m", "medium", tmp_path / "role.md"),
-             "pravka": Step("m2", "low", tmp_path / "pravka.md")}
-    return tmp_path, Config(250, tmp_path / "style.md", steps, term_check=True)
+    steps = {"translator": Step("codex", "m", "medium", tmp_path / "role.md"),
+             "pravka": Step("codex", "m2", "low", tmp_path / "pravka.md")}
+    return tmp_path, Config(250, tmp_path / "style.md", steps, term_check=True, limit=80, limit_week=80)
 
 
 def calls(*answers):
@@ -137,7 +137,7 @@ def test_more_than_ten_footnotes_flagged_at_once_without_pravka(repo):
 
 def test_term_check_can_be_switched_off(repo):
     root, cfg = repo
-    cfg = Config(cfg.batch_hanzi, cfg.style, cfg.steps, term_check=False)
+    cfg = Config(cfg.batch_hanzi, cfg.style, cfg.steps, term_check=False, limit=80, limit_week=80)
     call, seen = calls(good_answer(chs()))
     runner.run(cfg, chs(), root, call=call)
     assert len(seen) == 1 and not (root / "flags.jsonl").exists()
@@ -146,10 +146,10 @@ def test_term_check_can_be_switched_off(repo):
 def write_cfg(tmp_path, extra="", pravka=True):
     (tmp_path / "style.md").write_text("s")
     (tmp_path / "t.md").write_text("r")
-    steps = '[steps.translator]\nmodel="m"\neffort="low"\nrole_file="t.md"\n'
+    steps = '[steps.translator]\nengine="codex"\nmodel="m"\neffort="low"\nrole_file="t.md"\n'
     if pravka:
-        steps += '[steps.pravka]\nmodel="m"\neffort="low"\nrole_file="p.md"\n'
-    (tmp_path / "pipeline.toml").write_text(f'batch_hanzi=100\nstyle="style.md"\ncard=false\narbiter=false\n{extra}\n{steps}')
+        steps += '[steps.pravka]\nengine="codex"\nmodel="m"\neffort="low"\nrole_file="p.md"\n'
+    (tmp_path / "pipeline.toml").write_text(f'batch_hanzi=100\nlimit=98\nlimit_week=99.9\nstyle="style.md"\ncard=false\narbiter=false\n{extra}\n{steps}')
     return tmp_path / "pipeline.toml"
 
 

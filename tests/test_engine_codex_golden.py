@@ -29,11 +29,11 @@ GOLDEN = [
 
 @pytest.mark.parametrize("step", STEPS)
 def test_argv_equals_pre_refactor_argv(step):
-    inv = engine.build_invocation(step, Path(f"/golden/roles/{step}.md"), "gpt-x", "medium", "msg", cwd="/golden/cwd")
+    inv = engine.build_invocation(step, Path(f"/golden/roles/{step}.md"), "gpt-x", "medium", "msg", cwd="/golden/cwd", engine="codex")
     assert inv.argv == [a.format(step=step) for a in GOLDEN]
     assert inv.stdin == "msg"
 
 
 def test_invocation_carries_engine_and_role_file():
-    inv = engine.build_invocation("pravka", Path("/golden/roles/pravka.md"), "gpt-x", "medium", "msg")
+    inv = engine.build_invocation("pravka", Path("/golden/roles/pravka.md"), "gpt-x", "medium", "msg", engine="codex")
     assert inv.engine == "codex" and inv.role_file == Path("/golden/roles/pravka.md")

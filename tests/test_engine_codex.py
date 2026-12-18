@@ -63,7 +63,7 @@ def fake_run(monkeypatch, stdout="", stderr="", code=0, exc=None):
 def inv(tmp_path):
     role = tmp_path / "role.md"
     role.write_text("role", encoding="utf-8")
-    return engine.build_invocation("переводчик", role, "gpt-x", "low", "msg", tmp_path)
+    return engine.build_invocation("переводчик", role, "gpt-x", "low", "msg", tmp_path, engine="codex")
 
 
 def test_execute_success_parses_stream(monkeypatch, tmp_path):
