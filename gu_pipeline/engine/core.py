@@ -5,6 +5,7 @@ from pathlib import Path
 
 from . import _codex
 from .types import Invocation, Limits, Result
+from .store import input_hash, save_answer
 from .usage import append_usage
 
 DEFAULT_TIMEOUT = 3600  # seconds; a hung call counts as a network failure
@@ -36,6 +37,11 @@ def run(inv: Invocation, usage_path: Path | str = "usage.jsonl", dry_run: bool =
     if dry_run:
         print(shlex.join(inv.argv) + "  <<< " + repr(inv.stdin[:80]))
         return None
+    h = input_hash(inv)  # before the call: the role file may change while it runs; unreadable is an error
     res = _module(inv.engine).execute(inv, timeout)
-    append_usage(Path(usage_path), inv, res, extra)
+    # Only a successful real call enters the replay store; the usage line of a paid call is written first.
+    stored = not res.failure and res.session_id and isinstance(res.text, str)
+    append_usage(Path(usage_path), inv, res, extra, h if stored else None)
+    if stored:
+        save_answer(usage_path, res.session_id, res.text)
     return res
