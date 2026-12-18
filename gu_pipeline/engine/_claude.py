@@ -54,11 +54,15 @@ def _tokens(usage) -> Tokens:
                   _num(details, "thinking_tokens", "usage.output_tokens_details"))
 
 
+def _unit(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1
+
+
 def _rate_limit(ev: dict) -> dict:
     info = ev.get("rate_limit_info")
     wins = info.get("unifiedWindows") if isinstance(info, dict) else None
     if not isinstance(wins, dict) or not all(
-            isinstance(wins.get(k), dict) and isinstance(wins[k].get("utilization"), (int, float))
+            isinstance(wins.get(k), dict) and _unit(wins[k].get("utilization"))
             and isinstance(wins[k].get("resetsAt"), (int, float)) for k in ("five_hour", "seven_day")):
         raise UnexpectedOutput("rate_limit_event has no five_hour/seven_day windows")
     return info
@@ -133,10 +137,13 @@ def classify_failure(message: str, api_status: int | None = None) -> Failure:
 
 
 # --- limits ---------------------------------------------------------------------------------------------------
-# The module remembers the last known limits, the wall-clock time they were obtained and the number of calls made
-# by then. Before a call the value is valid if it was obtained after the last call (from that call's event, or from
-# a `/usage` read since): otherwise `/usage` is asked, which also happens at the start of a run. While waiting the
-# value is used until it is WAIT_REFRESH old by the wall clock (time.time keeps counting through a host sleep).
+# The module (one per process, hence one run of the tool) remembers the last known limits, the wall-clock time they
+# were obtained, the number of calls made by then, and the wall-clock time of the last `/usage` attempt, whatever
+# it returned. Before a call the value is valid if it was obtained after the last call (from that call's event, or
+# from a `/usage` read since): otherwise `/usage` is asked, which also happens at the start of a run. While waiting
+# the value is used until it is WAIT_REFRESH old, and `/usage` is not asked again within WAIT_REFRESH of the last
+# attempt, so an unknown answer is not retried on every nap. Both ages are wall-clock (time.time keeps counting
+# through a host sleep). An old value is never served as current: unknown it is.
 # `/usage` (no model call, cost 0): `usage_report` is a top-level field of its `assistant` event; `rate_limits` is
 # null (seen on 2.1.352) or its `limits` is null when the CLI's request to the usage endpoint failed: unknown,
 # not cached. The human-readable text is never parsed (it may show stale numbers).
@@ -144,18 +151,34 @@ WAIT_REFRESH = 30 * 60.0
 USAGE_ARGV = ["claude", "-p", "/usage", "--output-format", "stream-json", "--verbose", "--tools", "",
               "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
 _now = time.time
-_calls = 0
-_cache: tuple[Limits, float, int] | None = None  # limits, wall-clock time obtained, call count when obtained
+
+
+@dataclass
+class _Known:
+    calls: int = 0                    # model calls made so far
+    limits: Limits | None = None      # last known limits
+    obtained: float = 0.0             # wall-clock time of `limits`
+    obtained_calls: int = 0           # `calls` when `limits` were obtained
+    attempted: float | None = None    # wall-clock time of the last `/usage` attempt
+
+
+_known = _Known()
 
 
 def forget_limits() -> None:
-    global _calls, _cache
-    _calls, _cache = 0, None
+    global _known
+    _known = _Known()
+
+
+def _child_env() -> dict:
+    return {k: v for k, v in os.environ.items() if k not in REMOVED_ENV}
 
 
 def _from_event(info: dict) -> Limits:
-    w = lambda k: Window(info["unifiedWindows"][k]["utilization"] * 100, float(info["unifiedWindows"][k]["resetsAt"]))
-    return Limits(w("five_hour"), w("seven_day"))
+    def window(k: str) -> Window:
+        w = info["unifiedWindows"][k]
+        return Window(round(w["utilization"] * 100, 6), float(w["resetsAt"]))
+    return Limits(window("five_hour"), window("seven_day"))
 
 
 def _usage_window(rows: list, kind: str) -> Window:
@@ -183,6 +206,8 @@ def parse_usage(stdout: str) -> Limits | None:
             ev = json.loads(line)
         except ValueError:
             raise LimitReadError(f"/usage output is not JSON: {line[:100]!r}") from None
+        if isinstance(ev, dict) and ev.get("type") == "result" and ev.get("is_error") is not False:
+            raise LimitReadError(f"/usage result is an error: {str(ev.get('result'))[:200]}")
         if isinstance(ev, dict) and ev.get("type") == "assistant" and "usage_report" in ev:
             reports.append(ev["usage_report"])
     if len(reports) != 1 or not isinstance(reports[0], dict) or "rate_limits" not in reports[0]:
@@ -201,37 +226,35 @@ def parse_usage(stdout: str) -> Limits | None:
 
 
 def _ask_usage(timeout: float) -> Limits | None:
-    env = {k: v for k, v in os.environ.items() if k not in REMOVED_ENV}
     try:
-        code, out, err, _ = run_process(USAGE_ARGV, "", timeout, env)
+        ran = run_process(USAGE_ARGV, "", timeout, _child_env())
     except OSError as e:
         raise LimitReadError(f"cannot run claude /usage: {e}") from e
-    if code == -1:  # timed out: unknown
+    if ran.timed_out:  # unknown
         return None
-    if code != 0:
-        raise LimitReadError(f"claude /usage exited with {code}: {(err or out).strip()[:300]}")
-    return parse_usage(out)
+    if ran.code != 0:
+        raise LimitReadError(f"claude /usage exited with {ran.code}: {(ran.err or ran.out).strip()[:300]}")
+    return parse_usage(ran.out)
 
 
 def read_limits(mode: str, timeout: float = 60) -> Limits | None:
-    global _cache
-    now = _now()
-    if _cache:
-        lim, at, calls = _cache
-        if (calls == _calls) if mode == BEFORE_CALL else (now - at < WAIT_REFRESH):
-            return lim
+    k, now = _known, _now()
+    if k.limits:
+        if k.obtained_calls == k.calls if mode == BEFORE_CALL else now - k.obtained < WAIT_REFRESH:
+            return k.limits
+    if mode != BEFORE_CALL and k.attempted is not None and now - k.attempted < WAIT_REFRESH:
+        return None
+    k.attempted = now
     lim = _ask_usage(timeout)
     if lim:
-        _cache = (lim, now, _calls)
+        k.limits, k.obtained, k.obtained_calls = lim, now, k.calls
     return lim
 
 
 # Failures are returned in `Result.failure`, never retried: the caller decides.
 def execute(inv: Invocation, timeout: float | None) -> Result:
-    env = {k: v for k, v in os.environ.items() if k not in REMOVED_ENV}
-    code, out, err, duration = run_process(inv.argv, inv.stdin, timeout, env)
-    global _calls, _cache
-    _calls += 1
+    code, out, err, duration, _ = run_process(inv.argv, inv.stdin, timeout, _child_env())
+    _known.calls += 1
     parsed, failure = None, None
     try:
         parsed = parse_stream(out)
@@ -251,7 +274,7 @@ def execute(inv: Invocation, timeout: float | None) -> Result:
         elif code != 0:
             failure = Failure("other", f"exit code {code}: {err.strip()[:300]}")
     if parsed and parsed.rate_limit:
-        _cache = (_from_event(parsed.rate_limit), _now(), _calls)
+        _known.limits, _known.obtained, _known.obtained_calls = _from_event(parsed.rate_limit), _now(), _known.calls
     if not parsed:
         return Result(None, None, Tokens(), code, duration, failure, err)
     return Result(None if failure else parsed.text, parsed.session_id, parsed.tokens, code, duration, failure, err,

@@ -568,15 +568,17 @@ def test_claude_step_runs_through_the_gate_asking_usage_once_then_using_the_even
     assert (root / "translation/ru/volume 1/1.md").exists() and (root / "translation/ru/volume 1/3.md").exists()
 
 
-def test_claude_step_naps_on_unknown_usage_then_goes(claude_repo, monkeypatch):
+def test_claude_step_naps_on_unknown_usage_asking_again_only_after_30_minutes(claude_repo, monkeypatch):
+    from gu_pipeline.engine import _claude
     root, cfg = claude_repo
     chs = chapters()
     cli = FakeClaudeCli(monkeypatch, [(CLAUDE_FIX / "usage_null.jsonl").read_text(encoding="utf-8"),
                                       (CLAUDE_FIX / "usage_ok.jsonl").read_text(encoding="utf-8")],
                         [claude_stream(good_answer(chs[:2]))])
     t = FakeTime()
+    monkeypatch.setattr(_claude, "_now", t.clock)
     runner.run(cfg, chs, root, limit_chapters=1, sleep=t.sleep, clock=t.clock)
-    assert cli.asked == ["usage", "usage", "call"] and t.sleeps == [300]
+    assert cli.asked == ["usage", "usage", "call"] and t.sleeps == [300] * 6
 
 
 def test_claude_usage_limit_refusal_waits_and_restarts_without_a_redundant_usage_request(claude_repo, monkeypatch):

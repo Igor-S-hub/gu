@@ -488,24 +488,76 @@ def test_waiting_cache_is_the_value_obtained_not_a_fresh_guess(monkeypatch, cloc
     assert engine.read_limits("claude", engine.WAITING) == first
 
 
-def test_unknown_usage_is_not_cached_and_asked_again_next_wait(monkeypatch, clock):
+def test_unknown_usage_is_not_asked_again_within_30_minutes_of_the_attempt(monkeypatch, clock):
     cli = Cli(monkeypatch, usage=USAGE_NULL)
-    assert engine.read_limits("claude", engine.WAITING) is None
-    clock.now += 300
+    assert engine.read_limits("claude", engine.BEFORE_CALL) is None
+    for _ in range(5):                                   # the gate's naps
+        clock.now += 300
+        assert engine.read_limits("claude", engine.WAITING) is None
+    assert cli.asked == ["usage"]
+    clock.now += 30 * 60 - 5 * 300
     cli.usage = USAGE_OK
     assert pct(engine.read_limits("claude", engine.WAITING)) == (35, 37)
     assert cli.asked == ["usage", "usage"]
 
 
-def test_unknown_usage_does_not_erase_an_older_known_value_but_is_not_served_stale(monkeypatch, clock):
+def test_before_call_after_unknown_usage_still_asks_again(monkeypatch, clock):
+    cli = Cli(monkeypatch, usage=USAGE_NULL)
+    engine.read_limits("claude", engine.BEFORE_CALL)
+    engine.read_limits("claude", engine.BEFORE_CALL)
+    assert cli.asked == ["usage", "usage"]
+
+
+def test_timeout_counts_as_an_attempt(monkeypatch, clock):
+    cli = Cli(monkeypatch, usage_exc=subprocess.TimeoutExpired("claude", 1))
+    engine.read_limits("claude", engine.WAITING)
+    clock.now += 300
+    assert engine.read_limits("claude", engine.WAITING) is None
+    assert cli.asked == ["usage"]
+
+
+def test_known_value_older_than_30_minutes_is_not_served_after_a_failed_refresh(monkeypatch, clock):
     cli = Cli(monkeypatch)
     engine.read_limits("claude", engine.WAITING)
     clock.now += 31 * 60
     cli.usage = USAGE_NULL
-    assert engine.read_limits("claude", engine.WAITING) is None   # the old value is past 30 minutes: unknown
+    assert engine.read_limits("claude", engine.WAITING) is None
     clock.now += 300
+    assert engine.read_limits("claude", engine.WAITING) is None
+    clock.now += 30 * 60
     cli.usage = USAGE_OK
     assert engine.read_limits("claude", engine.WAITING) is not None
+    assert cli.asked == ["usage", "usage", "usage"]
+
+
+def test_usage_result_with_is_error_is_an_error(monkeypatch, clock):
+    evs = [json.loads(l) for l in USAGE_OK.splitlines()]
+    for e in evs:
+        if e["type"] == "result":
+            e.update(is_error=True, result="Not logged in")
+    Cli(monkeypatch, usage=dump(evs))
+    with pytest.raises(engine.LimitReadError, match="Not logged in"):
+        engine.read_limits("claude", engine.BEFORE_CALL)
+
+
+@pytest.mark.parametrize("bad", [1.5, -0.1, True, "0.3"])
+def test_event_utilization_outside_0_1_is_unexpected_output(tmp_path, monkeypatch, bad):
+    evs = events()
+    for e in evs:
+        if e["type"] == "rate_limit_event":
+            e["rate_limit_info"]["unifiedWindows"]["five_hour"]["utilization"] = bad
+    res, _ = run(tmp_path, monkeypatch, dump(evs))
+    assert res.failure.kind == "other" and "unexpected" in res.failure.message.lower()
+
+
+def test_event_utilization_is_a_clean_percent(monkeypatch, clock, tmp_path):
+    evs = events()
+    for e in evs:
+        if e["type"] == "rate_limit_event":
+            e["rate_limit_info"]["unifiedWindows"]["five_hour"]["utilization"] = 0.57
+    Cli(monkeypatch, stream=dump(evs))
+    call(tmp_path)
+    assert engine.read_limits("claude", engine.BEFORE_CALL).primary.used_percent == 57
 
 
 def test_event_of_a_refused_call_is_cached(monkeypatch, clock, tmp_path):
