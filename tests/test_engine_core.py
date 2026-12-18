@@ -1,117 +1,80 @@
 import json
-import subprocess
 
 import pytest
 
 from gu_pipeline import engine
-
-OK_STREAM = "\n".join(json.dumps(e, ensure_ascii=False) for e in [
-    {"type": "thread.started", "thread_id": "sid-1"},
-    {"type": "item.completed", "item": {"type": "error", "message": "warning"}},
-    {"type": "turn.started"},
-    {"type": "item.completed", "item": {"id": "item_1", "type": "agent_message", "text": "Привет, мир."}},
-    {"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 60,
-                                         "output_tokens": 9, "reasoning_output_tokens": 3}},
-]) + "\n"
+from gu_pipeline.engine import core
 
 
-def failed_stream(message):
-    return "\n".join(json.dumps(e) for e in [
-        {"type": "thread.started", "thread_id": "sid-2"},
-        {"type": "error", "message": message},
-        {"type": "turn.failed", "error": {"message": message}},
-    ]) + "\n"
+class FakeModule:
+    """Stands in for a private engine module."""
+    def __init__(self, result):
+        self.result, self.calls = result, []
+
+    def build_argv(self, role_file, model, effort, cwd):
+        return ["fake", model, effort, str(role_file)]
+
+    def execute(self, inv, timeout):
+        self.calls.append((inv, timeout))
+        return self.result
 
 
-def test_parse_events_success():
-    text, sid, tokens, error = engine.parse_events("not json\n" + OK_STREAM)
-    assert (text, sid, error) == ("Привет, мир.", "sid-1", None)
-    assert tokens == engine.Tokens(input=100, cached=60, output=9, reasoning=3)
-
-
-def test_parse_events_tolerates_odd_events():
-    text, sid, _, error = engine.parse_events('{"type":"item.completed"}\n{"type":"turn.failed"}\n')
-    assert text is None and sid is None and error == "turn failed"
-
-
-@pytest.mark.parametrize("message,kind,reset", [
-    ("You've hit your usage limit. Try again at 3:14 PM.", "usage_limit", "3:14 PM"),
-    ("You've hit your usage limit.", "usage_limit", None),
-    ("unexpected status 503 Service Unavailable", "network", None),
-    ("error sending request for url", "network", None),
-    ("stream disconnected before completion", "network", None),
-    ("The 'x' model is not supported", "other", None),
-    ("invalid value 5000 for max_bytes", "other", None),
-])
-def test_classify_failure(message, kind, reset):
-    f = engine.classify_failure(message)
-    assert (f.kind, f.reset_at) == (kind, reset)
-
-
-def fake_run(monkeypatch, stdout="", stderr="", code=0, exc=None):
-    def runner(argv, **kw):
-        if exc:
-            raise exc
-        return subprocess.CompletedProcess(argv, code, stdout, stderr)
-    monkeypatch.setattr(subprocess, "run", runner)
+@pytest.fixture
+def fake(monkeypatch):
+    mod = FakeModule(engine.Result("answer", "sid-1", engine.Tokens(100, 60, 9, 3), 0, 1.234))
+    monkeypatch.setitem(core._MODULES, "fake", mod)
+    return mod
 
 
 def inv(tmp_path):
     role = tmp_path / "role.md"
     role.write_text("role", encoding="utf-8")
-    return engine.build_invocation("переводчик", role, "gpt-x", "low", "msg", tmp_path)
+    return engine.build_invocation("переводчик", role, "gpt-x", "low", "msg", tmp_path, engine="fake")
 
 
-def test_run_success_appends_usage(monkeypatch, tmp_path):
-    fake_run(monkeypatch, OK_STREAM)
+def test_dispatch_goes_to_the_invocations_engine(fake, tmp_path):
+    i = inv(tmp_path)
+    assert i.engine == "fake" and i.argv[0] == "fake" and i.role_file == tmp_path / "role.md"
+    res = engine.run(i, tmp_path / "usage.jsonl", timeout=7)
+    assert res.text == "answer" and fake.calls == [(i, 7)]
+
+
+def test_unknown_engine_is_an_error(tmp_path):
+    with pytest.raises(ValueError):
+        engine.build_invocation("s", tmp_path / "r.md", "m", "low", "x", engine="nope")
+
+
+def test_run_appends_usage_record(fake, tmp_path):
     usage = tmp_path / "usage.jsonl"
-    res = engine.run(inv(tmp_path), usage, extra={"batch": 7})
-    assert res.text == "Привет, мир." and res.failure is None
+    engine.run(inv(tmp_path), usage, extra={"batch": 7})
     rec = json.loads(usage.read_text(encoding="utf-8"))
     assert rec["step"] == "переводчик" and rec["model"] == "gpt-x" and rec["effort"] == "low"
     assert (rec["input_tokens"], rec["cached_input_tokens"], rec["output_tokens"],
             rec["reasoning_output_tokens"]) == (100, 60, 9, 3)
     assert rec["exit_code"] == 0 and rec["session_id"] == "sid-1" and rec["batch"] == 7
-    assert "duration_s" in rec
+    assert rec["duration_s"] == 1.23 and rec["failure"] is None
 
 
-def test_run_failures_are_returned_and_recorded(monkeypatch, tmp_path):
-    fake_run(monkeypatch, failed_stream("You've hit your usage limit. Try again at 9:00 AM."), code=1)
+def test_run_records_failure_kind(fake, tmp_path):
+    fake.result = engine.Result(None, "s", engine.Tokens(), 1, 0.1, engine.Failure("usage_limit", "limit"))
     usage = tmp_path / "usage.jsonl"
-    res = engine.run(inv(tmp_path), usage)
-    assert res.text is None and res.failure.kind == "usage_limit" and res.failure.reset_at == "9:00 AM"
+    assert engine.run(inv(tmp_path), usage).failure.kind == "usage_limit"
     assert json.loads(usage.read_text())["failure"] == "usage_limit"
 
 
-def test_run_timeout_is_network_failure(monkeypatch, tmp_path):
-    fake_run(monkeypatch, exc=subprocess.TimeoutExpired("codex", 1, output=b""))
-    res = engine.run(inv(tmp_path), tmp_path / "usage.jsonl", timeout=1)
-    assert res.failure.kind == "network"
-
-
-def test_dry_run_prints_and_does_not_run(monkeypatch, tmp_path, capsys):
-    fake_run(monkeypatch, exc=AssertionError("must not run"))
+def test_dry_run_prints_and_does_not_run(fake, tmp_path, capsys):
     usage = tmp_path / "usage.jsonl"
     assert engine.run(inv(tmp_path), usage, dry_run=True) is None
-    out = capsys.readouterr().out
-    assert "codex exec" in out and "--json" in out and "read-only" in out
-    assert not usage.exists()
+    assert "fake gpt-x low" in capsys.readouterr().out
+    assert fake.calls == [] and not usage.exists()
 
 
-def test_parse_rate_limits_real_response_shape():
-    resp = {"id": 2, "result": {"ordinaryUsageAllowed": True, "rateLimits": {
-        "limitId": "codex",
-        "primary": {"usedPercent": 2, "windowDurationMins": 300, "resetsAt": 1796528152},
-        "secondary": {"usedPercent": 0, "windowDurationMins": 10080, "resetsAt": 1796988206},
-        "planType": "plus"}, "rateLimitResetCredits": {"availableCount": 1}}}
-    lim = engine.parse_rate_limits(resp)
-    assert (lim.primary.used_percent, lim.primary.window_mins, lim.primary.resets_at) == (2, 300, 1796528152)
-    assert (lim.secondary.used_percent, lim.secondary.window_mins) == (0, 10080)
-
-
-def test_parse_rate_limits_rejects_unexpected_shape():
-    with pytest.raises(engine.LimitReadError):
-        engine.parse_rate_limits({"id": 2, "result": {"rateLimits": {"primary": None}}})
+def test_read_limits_dispatches(monkeypatch):
+    lim = engine.Limits(engine.Window(1, 300, 2), engine.Window(3, 10080, 4))
+    mod = FakeModule(None)
+    mod.read_limits = lambda timeout: lim
+    monkeypatch.setitem(core._MODULES, "fake", mod)
+    assert engine.read_limits(engine="fake") is lim
 
 
 def rollout_lines(prompt, answer, with_assistant=True, user_parts=1, role=None):
@@ -185,8 +148,9 @@ def test_read_session_role_missing_or_odd_is_none(tmp_path, role):
     assert engine.read_session("sid-1", tmp_path) == ("p", "a", None)
 
 
-def test_role_file_text_is_read_from_the_invocation(tmp_path):
+def test_role_file_text_is_read_from_the_invocation(fake, tmp_path):
     i = inv(tmp_path)
     (tmp_path / "role.md").write_text("Role text.\n\n")
     assert engine.role_text(i) == "Role text."
-    assert engine.role_text(engine.Invocation("s", "m", "e", ["codex"], "x")) is None
+    (tmp_path / "role.md").unlink()
+    assert engine.role_text(i) is None  # unreadable role file
