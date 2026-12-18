@@ -39,6 +39,7 @@ class Result:
     duration: float
     failure: Failure | None = None
     stderr: str = ""
+    rate_limit: dict | None = None  # Claude only: `rate_limit_info` of the call's stream, when present
 
 
 @dataclass(frozen=True)
