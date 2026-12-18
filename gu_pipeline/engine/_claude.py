@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from ._proc import run_process
-from .types import Failure, Invocation, Limits, Result, Tokens
+from .types import BEFORE_CALL, Failure, Invocation, LimitReadError, Limits, Result, Tokens, Window
 
 # Observed on claude 2.1.352 (fixtures in tests/fixtures/claude). `claude -p --output-format stream-json --verbose`
 # prints one JSON object per line: `system`/`init` (session_id, also with --no-session-persistence), `assistant`,
@@ -130,14 +132,106 @@ def classify_failure(message: str, api_status: int | None = None) -> Failure:
     return Failure("other", message)
 
 
+# --- limits ---------------------------------------------------------------------------------------------------
+# The module remembers the last known limits, the wall-clock time they were obtained and the number of calls made
+# by then. Before a call the value is valid if it was obtained after the last call (from that call's event, or from
+# a `/usage` read since): otherwise `/usage` is asked, which also happens at the start of a run. While waiting the
+# value is used until it is WAIT_REFRESH old by the wall clock (time.time keeps counting through a host sleep).
+# `/usage` (no model call, cost 0): `usage_report` is a top-level field of its `assistant` event; `rate_limits` is
+# null (seen on 2.1.352) or its `limits` is null when the CLI's request to the usage endpoint failed: unknown,
+# not cached. The human-readable text is never parsed (it may show stale numbers).
+WAIT_REFRESH = 30 * 60.0
+USAGE_ARGV = ["claude", "-p", "/usage", "--output-format", "stream-json", "--verbose", "--tools", "",
+              "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
+_now = time.time
+_calls = 0
+_cache: tuple[Limits, float, int] | None = None  # limits, wall-clock time obtained, call count when obtained
+
+
+def forget_limits() -> None:
+    global _calls, _cache
+    _calls, _cache = 0, None
+
+
+def _from_event(info: dict) -> Limits:
+    w = lambda k: Window(info["unifiedWindows"][k]["utilization"] * 100, float(info["unifiedWindows"][k]["resetsAt"]))
+    return Limits(w("five_hour"), w("seven_day"))
+
+
+def _usage_window(rows: list, kind: str) -> Window:
+    found = [r for r in rows if isinstance(r, dict) and r.get("kind") == kind]
+    if len(found) != 1:
+        raise LimitReadError(f"/usage has {len(found)} rows of kind {kind!r}")
+    pct, at = found[0].get("percent"), found[0].get("resets_at")
+    if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 0 <= pct <= 100:
+        raise LimitReadError(f"/usage {kind}.percent is not 0..100: {pct!r}")
+    try:
+        when = datetime.fromisoformat(at)
+    except (TypeError, ValueError):
+        raise LimitReadError(f"/usage {kind}.resets_at is not a date: {at!r}") from None
+    if when.tzinfo is None:
+        raise LimitReadError(f"/usage {kind}.resets_at has no time zone: {at!r}")
+    return Window(float(pct), when.timestamp())
+
+
+def parse_usage(stdout: str) -> Limits | None:
+    reports = []
+    for line in stdout.splitlines():
+        if not line.strip():
+            continue
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            raise LimitReadError(f"/usage output is not JSON: {line[:100]!r}") from None
+        if isinstance(ev, dict) and ev.get("type") == "assistant" and "usage_report" in ev:
+            reports.append(ev["usage_report"])
+    if len(reports) != 1 or not isinstance(reports[0], dict) or "rate_limits" not in reports[0]:
+        raise LimitReadError("/usage has no usage_report.rate_limits")
+    limits = reports[0]["rate_limits"]
+    if limits is None:
+        return None
+    if not isinstance(limits, dict) or "limits" not in limits:
+        raise LimitReadError("/usage rate_limits has no limits")
+    rows = limits["limits"]
+    if rows is None:
+        return None
+    if not isinstance(rows, list):
+        raise LimitReadError("/usage limits is not a list")
+    return Limits(_usage_window(rows, "session"), _usage_window(rows, "weekly_all"))
+
+
+def _ask_usage(timeout: float) -> Limits | None:
+    env = {k: v for k, v in os.environ.items() if k not in REMOVED_ENV}
+    try:
+        code, out, err, _ = run_process(USAGE_ARGV, "", timeout, env)
+    except OSError as e:
+        raise LimitReadError(f"cannot run claude /usage: {e}") from e
+    if code == -1:  # timed out: unknown
+        return None
+    if code != 0:
+        raise LimitReadError(f"claude /usage exited with {code}: {(err or out).strip()[:300]}")
+    return parse_usage(out)
+
+
 def read_limits(mode: str, timeout: float = 60) -> Limits | None:
-    raise NotImplementedError("reading Claude limits is not implemented yet")
+    global _cache
+    now = _now()
+    if _cache:
+        lim, at, calls = _cache
+        if (calls == _calls) if mode == BEFORE_CALL else (now - at < WAIT_REFRESH):
+            return lim
+    lim = _ask_usage(timeout)
+    if lim:
+        _cache = (lim, now, _calls)
+    return lim
 
 
 # Failures are returned in `Result.failure`, never retried: the caller decides.
 def execute(inv: Invocation, timeout: float | None) -> Result:
     env = {k: v for k, v in os.environ.items() if k not in REMOVED_ENV}
     code, out, err, duration = run_process(inv.argv, inv.stdin, timeout, env)
+    global _calls, _cache
+    _calls += 1
     parsed, failure = None, None
     try:
         parsed = parse_stream(out)
@@ -156,6 +250,8 @@ def execute(inv: Invocation, timeout: float | None) -> Result:
             failure = error
         elif code != 0:
             failure = Failure("other", f"exit code {code}: {err.strip()[:300]}")
+    if parsed and parsed.rate_limit:
+        _cache = (_from_event(parsed.rate_limit), _now(), _calls)
     if not parsed:
         return Result(None, None, Tokens(), code, duration, failure, err)
     return Result(None if failure else parsed.text, parsed.session_id, parsed.tokens, code, duration, failure, err,

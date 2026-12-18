@@ -256,6 +256,270 @@ def test_unexpected_shape_is_a_failure_not_a_guess(tmp_path, monkeypatch, name, 
     assert not (tmp_path / ".answers").exists()
 
 
-def test_limits_reading_is_not_implemented_yet():
-    with pytest.raises(NotImplementedError):
+# --- limits ---------------------------------------------------------------------------------------------------
+# Fixtures usage_ok.jsonl / usage_null.jsonl are real `claude -p "/usage"` stream-json output (2.1.352), scrubbed;
+# the null one is a real answer where the CLI could not load usage (`rate_limits: null`).
+USAGE_OK = (FIX / "usage_ok.jsonl").read_text(encoding="utf-8")
+USAGE_NULL = (FIX / "usage_null.jsonl").read_text(encoding="utf-8")
+NO_EVENT_STREAM = dump([e for e in events() if e["type"] != "rate_limit_event"])
+
+
+class Clock:
+    def __init__(self, now=1_000_000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+class Cli:
+    """Fake claude CLI: answers `/usage` with `usage`, every other call with `stream`; records which were asked."""
+
+    def __init__(self, monkeypatch, usage=USAGE_OK, stream=OK_STREAM, code=0, stderr="", usage_exc=None):
+        self.usage, self.stream, self.code, self.stderr, self.usage_exc = usage, stream, code, stderr, usage_exc
+        self.asked = []
+        self.argvs = []
+
+        def runner(argv, **kw):
+            self.argvs.append((argv, kw))
+            if "/usage" in argv:
+                self.asked.append("usage")
+                if self.usage_exc:
+                    raise self.usage_exc
+                return subprocess.CompletedProcess(argv, self.code, self.usage, self.stderr)
+            self.asked.append("call")
+            return subprocess.CompletedProcess(argv, 0, self.stream, "")
+
+        monkeypatch.setattr(subprocess, "run", runner)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    from gu_pipeline.engine import _claude
+    _claude.forget_limits()
+    c = Clock()
+    monkeypatch.setattr(_claude, "_now", c)
+    yield c
+    _claude.forget_limits()
+
+
+def call(tmp_path):
+    return engine.run(invocation(tmp_path), usage_path=tmp_path / "usage.jsonl")
+
+
+def pct(lim):
+    return (lim.primary.used_percent, lim.secondary.used_percent)
+
+
+def test_usage_is_read_from_the_top_level_report_of_the_assistant_event(monkeypatch, clock):
+    Cli(monkeypatch)
+    lim = engine.read_limits("claude", engine.BEFORE_CALL)
+    assert pct(lim) == (35, 37)
+    assert (lim.primary.resets_at, lim.secondary.resets_at) == (1797627000, 1797775200)
+
+
+def test_usage_command_line_uses_the_isolation_flags_and_never_a_model(monkeypatch, clock):
+    cli = Cli(monkeypatch)
+    engine.read_limits("claude", engine.BEFORE_CALL)
+    (argv, kw), = cli.argvs
+    assert argv[:3] == ["claude", "-p", "/usage"]
+    assert argv[argv.index("--output-format") + 1] == "stream-json" and "--verbose" in argv
+    assert argv[argv.index("--tools") + 1] == "" and argv[argv.index("--setting-sources") + 1] == ""
+    assert "--strict-mcp-config" in argv and "--no-session-persistence" in argv
+    assert "--model" not in argv and "--effort" not in argv
+    assert kw["input"] == ""
+
+
+def test_usage_with_null_rate_limits_is_unknown(monkeypatch, clock):
+    Cli(monkeypatch, usage=USAGE_NULL)
+    assert engine.read_limits("claude", engine.BEFORE_CALL) is None
+
+
+def usage_with(limits):
+    evs = [json.loads(l) for l in USAGE_OK.splitlines()]
+    for e in evs:
+        if e["type"] == "assistant":
+            e["usage_report"]["rate_limits"]["limits"] = limits
+    return dump(evs)
+
+
+def test_usage_with_null_limits_is_unknown(monkeypatch, clock):
+    Cli(monkeypatch, usage=usage_with(None))
+    assert engine.read_limits("claude", engine.BEFORE_CALL) is None
+
+
+def row(kind, percent=10, resets="2026-12-18T20:50:00+00:00"):
+    return {"kind": kind, "group": "g", "percent": percent, "resets_at": resets, "scope": None}
+
+
+@pytest.mark.parametrize("name,usage", [
+    ("no limits at all", usage_with([])),
+    ("no weekly row", usage_with([row("session")])),
+    ("no session row", usage_with([row("weekly_all")])),
+    ("two session rows", usage_with([row("session"), row("session"), row("weekly_all")])),
+    ("percent is a string", usage_with([row("session", "10"), row("weekly_all")])),
+    ("percent above 100", usage_with([row("session", 101), row("weekly_all")])),
+    ("percent is a bool", usage_with([row("session", True), row("weekly_all")])),
+    ("resets_at not a date", usage_with([row("session", 1, "tomorrow"), row("weekly_all")])),
+    ("resets_at without a zone", usage_with([row("session", 1, "2026-12-18T20:50:00"), row("weekly_all")])),
+    ("limits is a dict", usage_with({"kind": "session"})),
+    ("no usage_report", dump([e for e in map(json.loads, USAGE_OK.splitlines()) if e["type"] != "assistant"])),
+    ("not JSON", "Current session: 35% used\n"),
+    ("empty output", ""),
+])
+def test_usage_with_an_unexpected_shape_is_an_error(monkeypatch, clock, name, usage):
+    Cli(monkeypatch, usage=usage)
+    with pytest.raises(engine.LimitReadError):
         engine.read_limits("claude", engine.BEFORE_CALL)
+
+
+def test_usage_text_is_never_parsed(monkeypatch, clock):
+    # the human-readable text says 35%/37%, the structured report is absent: an error, not a guess from the text
+    evs = [json.loads(l) for l in USAGE_OK.splitlines()]
+    for e in evs:
+        e.pop("usage_report", None)
+    Cli(monkeypatch, usage=dump(evs))
+    with pytest.raises(engine.LimitReadError):
+        engine.read_limits("claude", engine.BEFORE_CALL)
+
+
+def test_usage_exit_code_and_missing_binary_are_errors(monkeypatch, clock):
+    Cli(monkeypatch, code=1, stderr="not logged in")
+    with pytest.raises(engine.LimitReadError, match="not logged in"):
+        engine.read_limits("claude", engine.BEFORE_CALL)
+    Cli(monkeypatch, usage_exc=FileNotFoundError("claude"))
+    with pytest.raises(engine.LimitReadError):
+        engine.read_limits("claude", engine.BEFORE_CALL)
+
+
+def test_usage_timeout_is_unknown(monkeypatch, clock):
+    Cli(monkeypatch, usage_exc=subprocess.TimeoutExpired("claude", 1))
+    assert engine.read_limits("claude", engine.BEFORE_CALL) is None
+
+
+def test_start_of_run_asks_usage(monkeypatch, clock):
+    cli = Cli(monkeypatch)
+    engine.read_limits("claude", engine.BEFORE_CALL)
+    assert cli.asked == ["usage"]
+
+
+def test_previous_calls_event_is_used_before_the_next_call_without_usage(monkeypatch, clock, tmp_path):
+    cli = Cli(monkeypatch)
+    call(tmp_path)
+    lim = engine.read_limits("claude", engine.BEFORE_CALL)
+    assert cli.asked == ["call"]
+    assert pct(lim) == (30, 36) and (lim.primary.resets_at, lim.secondary.resets_at) == (1797627000, 1797775200)
+
+
+def test_last_call_without_an_event_asks_usage(monkeypatch, clock, tmp_path):
+    cli = Cli(monkeypatch)
+    call(tmp_path)                                      # has an event, cached
+    cli.stream = NO_EVENT_STREAM
+    call(tmp_path)                                      # no event: the older cached value is not "after the last call"
+    assert engine.read_limits("claude", engine.BEFORE_CALL) is not None
+    assert cli.asked == ["call", "call", "usage"]
+
+
+def test_usage_read_after_the_last_call_serves_the_next_before_call_read(monkeypatch, clock, tmp_path):
+    cli = Cli(monkeypatch, stream=NO_EVENT_STREAM)
+    call(tmp_path)
+    engine.read_limits("claude", engine.BEFORE_CALL)
+    engine.read_limits("claude", engine.BEFORE_CALL)
+    assert cli.asked == ["call", "usage"]
+
+
+def test_new_call_invalidates_the_cache_for_before_call(monkeypatch, clock, tmp_path):
+    cli = Cli(monkeypatch, stream=NO_EVENT_STREAM)
+    engine.read_limits("claude", engine.BEFORE_CALL)
+    call(tmp_path)
+    engine.read_limits("claude", engine.BEFORE_CALL)
+    assert cli.asked == ["usage", "call", "usage"]
+
+
+def refused_stream():
+    return limit_hit("You've hit your session limit · resets 3pm")
+
+
+def test_after_a_refusal_waiting_and_the_restart_need_no_usage_request(monkeypatch, clock, tmp_path):
+    cli = Cli(monkeypatch, stream=refused_stream())
+    assert call(tmp_path).failure.kind == "usage_limit"
+    for _ in range(3):                                   # the gate's waiting loop
+        engine.read_limits("claude", engine.WAITING)
+        clock.now += 300
+    engine.read_limits("claude", engine.BEFORE_CALL)     # the unit restart
+    assert cli.asked == ["call"]
+
+
+def test_usage_read_while_waiting_serves_the_restart(monkeypatch, clock, tmp_path):
+    cli = Cli(monkeypatch, stream=dump([e for e in map(json.loads, refused_stream().splitlines())
+                                        if e["type"] != "rate_limit_event"]))
+    call(tmp_path)
+    engine.read_limits("claude", engine.WAITING)         # no event, no cache from before: asks
+    clock.now += 300
+    engine.read_limits("claude", engine.WAITING)         # young: cache
+    engine.read_limits("claude", engine.BEFORE_CALL)
+    assert cli.asked == ["call", "usage"]
+
+
+def test_waiting_does_not_ask_usage_within_30_minutes_and_asks_after(monkeypatch, clock):
+    cli = Cli(monkeypatch)
+    engine.read_limits("claude", engine.WAITING)
+    assert cli.asked == ["usage"]
+    clock.now += 30 * 60 - 1
+    engine.read_limits("claude", engine.WAITING)
+    assert cli.asked == ["usage"]
+    clock.now += 1
+    engine.read_limits("claude", engine.WAITING)
+    assert cli.asked == ["usage", "usage"]
+
+
+def test_age_follows_the_wall_clock_so_a_host_sleep_counts(monkeypatch, clock):
+    cli = Cli(monkeypatch)
+    engine.read_limits("claude", engine.WAITING)
+    clock.now += 8 * 3600                                # suspended: the wall clock jumped
+    engine.read_limits("claude", engine.WAITING)
+    assert cli.asked == ["usage", "usage"]
+
+
+def test_waiting_cache_is_the_value_obtained_not_a_fresh_guess(monkeypatch, clock):
+    cli = Cli(monkeypatch)
+    first = engine.read_limits("claude", engine.WAITING)
+    clock.now += 600
+    assert engine.read_limits("claude", engine.WAITING) == first
+
+
+def test_unknown_usage_is_not_cached_and_asked_again_next_wait(monkeypatch, clock):
+    cli = Cli(monkeypatch, usage=USAGE_NULL)
+    assert engine.read_limits("claude", engine.WAITING) is None
+    clock.now += 300
+    cli.usage = USAGE_OK
+    assert pct(engine.read_limits("claude", engine.WAITING)) == (35, 37)
+    assert cli.asked == ["usage", "usage"]
+
+
+def test_unknown_usage_does_not_erase_an_older_known_value_but_is_not_served_stale(monkeypatch, clock):
+    cli = Cli(monkeypatch)
+    engine.read_limits("claude", engine.WAITING)
+    clock.now += 31 * 60
+    cli.usage = USAGE_NULL
+    assert engine.read_limits("claude", engine.WAITING) is None   # the old value is past 30 minutes: unknown
+    clock.now += 300
+    cli.usage = USAGE_OK
+    assert engine.read_limits("claude", engine.WAITING) is not None
+
+
+def test_event_of_a_refused_call_is_cached(monkeypatch, clock, tmp_path):
+    evs = [json.loads(l) for l in refused_stream().splitlines()]
+    for e in evs:
+        if e["type"] == "rate_limit_event":
+            e["rate_limit_info"]["unifiedWindows"]["five_hour"]["utilization"] = 1.0
+    Cli(monkeypatch, stream=dump(evs))
+    call(tmp_path)
+    assert pct(engine.read_limits("claude", engine.WAITING)) == (100, 36)
+
+
+def test_usage_request_has_the_child_env_without_overrides(monkeypatch, clock):
+    monkeypatch.setenv("ANTHROPIC_MODEL", "x")
+    cli = Cli(monkeypatch)
+    engine.read_limits("claude", engine.BEFORE_CALL)
+    assert "ANTHROPIC_MODEL" not in cli.argvs[0][1]["env"]
