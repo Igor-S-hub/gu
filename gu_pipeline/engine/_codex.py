@@ -4,9 +4,9 @@ import json
 import re
 import subprocess
 import threading
-import time
 from pathlib import Path
 
+from ._proc import run_process
 from .types import Failure, Invocation, LimitReadError, Limits, Result, Tokens, Window
 
 # Observed on codex-cli 0.174.0. `codex exec --json` prints one event per line: `thread.started` (thread_id =
@@ -148,19 +148,11 @@ def read_limits(mode: str, timeout: float = 60) -> Limits | None:  # always a fr
 
 # Failures are returned in `Result.failure`, never retried: the caller decides.
 def execute(inv: Invocation, timeout: float | None) -> Result:
-    start = time.monotonic()
-    try:
-        proc = subprocess.run(inv.argv, input=inv.stdin, capture_output=True, text=True, timeout=timeout)
-        code, out, err = proc.returncode, proc.stdout, proc.stderr
-    except subprocess.TimeoutExpired as e:
-        code, out, err = -1, _text(e.stdout), f"timed out after {timeout}s"
+    code, out, err, duration = run_process(inv.argv, inv.stdin, timeout)
     text, session_id, tokens, error = parse_events(out)
     failure = None
     if code != 0 or error or text is None:
         failure = classify_failure(error or err or "no answer")
     return Result(None if failure else text, session_id, tokens, code,
-                  time.monotonic() - start, failure, err)
+                  duration, failure, err)
 
-
-def _text(x) -> str:
-    return x.decode("utf-8", "replace") if isinstance(x, bytes) else (x or "")

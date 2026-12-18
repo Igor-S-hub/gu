@@ -3,10 +3,10 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
-import time
+from dataclasses import dataclass
 from pathlib import Path
 
+from ._proc import run_process
 from .types import Failure, Invocation, Limits, Result, Tokens
 
 # Observed on claude 2.1.352 (fixtures in tests/fixtures/claude). `claude -p --output-format stream-json --verbose`
@@ -62,10 +62,14 @@ def _rate_limit(ev: dict) -> dict:
     return info
 
 
+@dataclass
 class Parsed:
-    def __init__(self, text, session_id, tokens, rate_limit, error, api_status):
-        self.text, self.session_id, self.tokens = text, session_id, tokens
-        self.rate_limit, self.error, self.api_status = rate_limit, error, api_status
+    text: str | None
+    session_id: str | None
+    tokens: Tokens
+    rate_limit: dict | None
+    error: str | None
+    api_status: int | None
 
 
 # Raises UnexpectedOutput when the stream is not what the CLI is known to print. A result with `is_error: true`
@@ -89,8 +93,6 @@ def parse_stream(stdout: str) -> Parsed:
     inits = [e for e in evs if e["type"] == "system" and e.get("subtype") == "init"]
     session_id = inits[0].get("session_id") if len(inits) == 1 else None
     limits = [e for e in evs if e["type"] == "rate_limit_event"]
-    if len(limits) > 1:
-        raise UnexpectedOutput("more than one rate_limit_event")
     is_error, text = res.get("is_error"), res.get("result")
     if not isinstance(is_error, bool) or not isinstance(text, str):
         raise UnexpectedOutput("result has no is_error / result text")
@@ -101,29 +103,29 @@ def parse_stream(stdout: str) -> Parsed:
         except UnexpectedOutput:
             tokens = Tokens()
         try:
-            rl = _rate_limit(limits[0]) if limits else None
+            rl = _rate_limit(limits[-1]) if limits else None
         except UnexpectedOutput:
             rl = None
-        return Parsed(None, session_id, tokens, rl, text, api_status if isinstance(api_status, int) else None)
+        return Parsed(None, session_id, tokens, rl, text, api_status if isinstance(api_status, int) and not isinstance(api_status, bool) else None)
     if not isinstance(session_id, str) or not session_id or len(inits) != 1:
         raise UnexpectedOutput("no system/init event with a session id")
     if res.get("session_id") not in (None, session_id):
         raise UnexpectedOutput("session ids of init and result differ")
-    return Parsed(text, session_id, _tokens(res.get("usage")), _rate_limit(limits[0]) if limits else None, None, None)
+    return Parsed(text, session_id, _tokens(res.get("usage")), _rate_limit(limits[-1]) if limits else None, None, None)
 
 
 _LIMIT = re.compile(r"you['’]ve hit your\b[^\n]*?\blimit", re.I)
-_RESET = re.compile(r"\bresets?\s+(.+)", re.I)
-_NETWORK = re.compile(r"\b5\d\d\b|overloaded|econn\w*|enotfound|etimedout|epipe|timed? ?out|fetch failed|"
-                      r"unable to connect|network|connection|socket|dns|temporarily unavailable|bad gateway", re.I)
+_RESET = re.compile(r"\bresets?\s+([^\n·]+)", re.I)
+_NETWORK = re.compile(r"^API Error: 5\d\d\b|\boverloaded\b|\bECONN(?:REFUSED|RESET)\b|\bENOTFOUND\b|\bETIMEDOUT\b|"
+                      r"\bfetch failed\b|\bUnable to connect\b|\btimed out\b", re.I)
 _UNKNOWN_EFFORT = re.compile(r"unknown --effort value", re.I)
 
 
 def classify_failure(message: str, api_status: int | None = None) -> Failure:
     if _LIMIT.search(message):
         m = _RESET.search(message)
-        return Failure("usage_limit", message, m.group(1).strip() if m else None)
-    if (api_status is not None and api_status >= 500) or _NETWORK.search(message):
+        return Failure("usage_limit", message, m.group(1).strip().rstrip(".") if m else None)
+    if (api_status is not None and not isinstance(api_status, bool) and api_status >= 500) or _NETWORK.search(message):
         return Failure("network", message)
     return Failure("other", message)
 
@@ -135,12 +137,7 @@ def read_limits(mode: str, timeout: float = 60) -> Limits | None:
 # Failures are returned in `Result.failure`, never retried: the caller decides.
 def execute(inv: Invocation, timeout: float | None) -> Result:
     env = {k: v for k, v in os.environ.items() if k not in REMOVED_ENV}
-    start = time.monotonic()
-    try:
-        proc = subprocess.run(inv.argv, input=inv.stdin, capture_output=True, text=True, timeout=timeout, env=env)
-        code, out, err = proc.returncode, proc.stdout, proc.stderr
-    except subprocess.TimeoutExpired as e:
-        code, out, err = -1, _text(e.stdout), f"timed out after {timeout}s"
+    code, out, err, duration = run_process(inv.argv, inv.stdin, timeout, env)
     parsed, failure = None, None
     try:
         parsed = parse_stream(out)
@@ -150,18 +147,17 @@ def execute(inv: Invocation, timeout: float | None) -> Result:
         else:
             failure = Failure("other", f"unexpected output: {e}")
     if parsed:
-        if _UNKNOWN_EFFORT.search(err):
+        error = classify_failure(parsed.error, parsed.api_status) if parsed.error is not None else None
+        if error and error.kind == "usage_limit":  # a limit refusal must never be masked by the effort warning
+            failure = error
+        elif _UNKNOWN_EFFORT.search(err):
             failure = Failure("other", err.strip())
-        elif parsed.error is not None:
-            failure = classify_failure(parsed.error, parsed.api_status)
+        elif error:
+            failure = error
         elif code != 0:
             failure = Failure("other", f"exit code {code}: {err.strip()[:300]}")
-    duration = time.monotonic() - start
     if not parsed:
         return Result(None, None, Tokens(), code, duration, failure, err)
     return Result(None if failure else parsed.text, parsed.session_id, parsed.tokens, code, duration, failure, err,
                   parsed.rate_limit)
 
-
-def _text(x) -> str:
-    return x.decode("utf-8", "replace") if isinstance(x, bytes) else (x or "")

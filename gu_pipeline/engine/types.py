@@ -27,7 +27,7 @@ class Tokens:
 class Failure:
     kind: str  # "network" | "usage_limit" | "other"
     message: str
-    reset_at: str | None = None  # text after "try again at", when present
+    reset_at: str | None = None  # reset time as the engine prints it ("try again at ..." / "resets ..."), when present
 
 
 @dataclass

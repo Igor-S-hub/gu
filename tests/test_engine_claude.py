@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 from gu_pipeline import engine
-from gu_pipeline.engine import _claude
 
 FIX = Path(__file__).parent / "fixtures" / "claude"
 OK_STREAM = (FIX / "stream_ok.jsonl").read_text(encoding="utf-8")
@@ -161,6 +160,43 @@ def test_overload_and_network_are_network(tmp_path, monkeypatch, text):
     assert res.failure.kind == "network"
 
 
+@pytest.mark.parametrize("text", [
+    "API Error: 400 invalid request: max_tokens 550 > 512",
+    "Check your network settings page for details",
+    "Invalid model: 500",
+])
+def test_lookalikes_of_network_failures_are_other(tmp_path, monkeypatch, text):
+    res, _ = run(tmp_path, monkeypatch, with_result(is_error=True, result=text), code=1)
+    assert res.failure.kind == "other"
+
+
+def test_api_error_status_5xx_is_network_but_bool_is_not(tmp_path, monkeypatch):
+    res, _ = run(tmp_path, monkeypatch, with_result(is_error=True, result="boom", api_error_status=502), code=1)
+    assert res.failure.kind == "network"
+    res, _ = run(tmp_path, monkeypatch, with_result(is_error=True, result="boom", api_error_status=True), code=1)
+    assert res.failure.kind == "other"
+
+
+def test_limit_refusal_wins_over_unknown_effort_warning(tmp_path, monkeypatch):
+    res, _ = run(tmp_path, monkeypatch, limit_hit("You've hit your session limit · resets 5pm"), stderr=UNKNOWN_EFFORT_STDERR, code=1)
+    assert res.failure.kind == "usage_limit"
+
+
+def test_several_rate_limit_events_use_the_last(tmp_path, monkeypatch):
+    evs = events()
+    first = next(e for e in evs if e["type"] == "rate_limit_event")
+    last = json.loads(json.dumps(first))
+    last["rate_limit_info"]["unifiedWindows"]["five_hour"]["utilization"] = 0.9
+    evs.insert(evs.index(first) + 1, last)
+    res, _ = run(tmp_path, monkeypatch, dump(evs))
+    assert res.failure is None and res.rate_limit["unifiedWindows"]["five_hour"]["utilization"] == 0.9
+
+
+def test_reset_time_excludes_the_rest_of_the_message(tmp_path, monkeypatch):
+    res, _ = run(tmp_path, monkeypatch, limit_hit("You've hit your session limit · resets 5pm · upgrade to Max"), code=1)
+    assert res.failure.reset_at == "5pm"
+
+
 def test_other_error_is_other(tmp_path, monkeypatch):
     res, _ = run(tmp_path, monkeypatch, with_result(is_error=True, result="Invalid model: nope"), code=1)
     assert res.failure.kind == "other"
@@ -172,7 +208,7 @@ def test_timeout_is_network(tmp_path, monkeypatch):
 
 
 def test_nonzero_exit_without_stream_is_classified_from_stderr(tmp_path, monkeypatch):
-    res, _ = run(tmp_path, monkeypatch, stdout="", stderr="Error: connection reset", code=1)
+    res, _ = run(tmp_path, monkeypatch, stdout="", stderr="Error: ECONNRESET", code=1)
     assert res.failure.kind == "network"
     res, _ = run(tmp_path, monkeypatch, stdout="", stderr="boom", code=1)
     assert res.failure.kind == "other"
