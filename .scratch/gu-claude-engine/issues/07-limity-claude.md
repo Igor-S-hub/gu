@@ -4,11 +4,11 @@
 
 **Blocked by:** 05, 06
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The previous call's `rate_limit_event` is used before the next call, with no `/usage` request.
-- [ ] `/usage` is asked at the start of a run and when the last call had no event.
-- [ ] While waiting, `/usage` is not asked again within 30 wall-clock minutes, and is asked after; timing uses wall-clock time, so a host sleep does not skew it.
-- [ ] `limits: null` → unknown (the gate naps); unexpected shape → error.
-- [ ] Tests (faked `subprocess`, fake wall clock) cover all of the above with fixtures recorded from real `/usage` and stream-json output.
-- [ ] A Claude step runs end-to-end through the gate in a run-loop test with a fake Claude CLI.
+- [x] The previous call's `rate_limit_event` is used before the next call, with no `/usage` request.
+- [x] `/usage` is asked at the start of a run and when the last call had no event.
+- [x] While waiting, `/usage` is not asked again within 30 wall-clock minutes, and is asked after; timing uses wall-clock time, so a host sleep does not skew it.
+- [x] `limits: null` → unknown (the gate naps); unexpected shape → error.
+- [x] Tests (faked `subprocess`, fake wall clock) cover all of the above with fixtures recorded from real `/usage` and stream-json output.
+- [x] A Claude step runs end-to-end through the gate in a run-loop test with a fake Claude CLI.

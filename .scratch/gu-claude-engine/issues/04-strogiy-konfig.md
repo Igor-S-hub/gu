@@ -4,11 +4,11 @@
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A config missing `engine` in a step, or `limit` / `limit_week` at the top, is a config error naming the key.
-- [ ] A config with `limit_5h`, `limit_threshold` or any other unknown key is a config error naming the key.
-- [ ] `engine` accepts `codex` and `claude`; any other value is a config error.
-- [ ] Any effort string is accepted by the config; no allow-list remains.
-- [ ] Window names in `usage.jsonl` records stay `5h` / `week`.
-- [ ] Config tests cover all of the above; test fixtures use the new keys.
+- [x] A config missing `engine` in a step, or `limit` / `limit_week` at the top, is a config error naming the key.
+- [x] A config with `limit_5h`, `limit_threshold` or any other unknown key is a config error naming the key.
+- [x] `engine` accepts `codex` and `claude`; any other value is a config error.
+- [x] Any effort string is accepted by the config; no allow-list remains.
+- [x] Window names in `usage.jsonl` records stay `5h` / `week`.
+- [x] Config tests cover all of the above; test fixtures use the new keys.

@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The two subcommands no longer exist in the CLI; `--help` does not list them.
-- [ ] The pilot module and its tests are deleted; no other module imports it.
-- [ ] The зонд and its tests are untouched and pass.
-- [ ] The rest of the suite passes (the live Codex `prompt-input` tests already fail on this machine before any change; see spec, Testing Decisions).
+- [x] The two subcommands no longer exist in the CLI; `--help` does not list them.
+- [x] The pilot module and its tests are deleted; no other module imports it.
+- [x] The зонд and its tests are untouched and pass.
+- [x] The rest of the suite passes (the live Codex `prompt-input` tests already fail on this machine before any change; see spec, Testing Decisions).

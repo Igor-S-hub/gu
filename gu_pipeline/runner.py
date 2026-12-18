@@ -106,19 +106,19 @@ def _dry_run_batch(cfg: Config, root: Path, usage_path: Path, batch: list[Chapte
     for name, note in later:
         st = cfg.steps[name]
         print(f"    then {name}{note}:")
-        engine.run(engine.build_invocation(name, st.role_file, st.model, st.effort, PLACEHOLDER, cwd=root),
+        engine.run(engine.build_invocation(name, st.role_file, st.model, st.effort, PLACEHOLDER, cwd=root, engine=st.engine),
                    usage_path, dry_run=True)
 
 
 def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
         limit_chapters: int | None = None, dry_run: bool = False,
         usage_path: Path | str | None = None, first: int | None = None, last: int | None = None,
-        sleep=time.sleep, clock=time.time, limits=None, sessions_dir: Path | str | None = None) -> int:
+        sleep=time.sleep, clock=time.time, limits=None) -> int:
     root, usage_path, step, style, limits = _context(cfg, root, usage_path, limits)
     if not dry_run:
         _discard_drafts(root)
     done = 0
-    replay = _Replay(root, usage_path, sessions_dir)
+    replay = _Replay(root, usage_path)
     step_call = lambda inv, extra: _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay)
     if not dry_run:  # a missed арбитр run is caught up first
         left = pending(chapters, root)
@@ -136,7 +136,7 @@ def run(cfg: Config, chapters: list[Chapter], root: Path | str, call=engine.run,
                 "translator", step.role_file, step.model, step.effort,
                 prompt.translator(style, batch, _previous(chapters, batch[0], root), terms,
                                   _load_card(cfg, root), _core(cfg, chapters, root, terms, batch[0].volume)[0]),
-                cwd=root)
+                cwd=root, engine=step.engine)
             _dry_run_batch(cfg, root, usage_path, batch, inv)
             done += len(batch)
             continue
@@ -153,7 +153,7 @@ def _translate_batch(cfg: Config, chapters: list[Chapter], batch: list[Chapter],
     core, core_text = _core(cfg, chapters, root, terms, batch[0].volume)
     inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
                                   prompt.translator(style, batch, _previous(chapters, batch[0], root), terms, card_now,
-                                                    core), cwd=root)
+                                                    core), cwd=root, engine=step.engine)
     res = step_call(inv, {"batch": [c.global_number for c in batch]})
     ledger.step_line("translator", res)
     try:
@@ -187,7 +187,7 @@ def probe(cfg: Config, chapters: list[Chapter], root: Path | str, volume: int, n
     def work():
         inv = engine.build_invocation("translator", step.role_file, step.model, step.effort,
                                       prompt.translator(style, batch, _previous(chapters, ch, root), terms, card.Card(),
-                                                        core), cwd=root)
+                                                        core), cwd=root, engine=step.engine)
         res = step_call(inv, {"batch": [ch.global_number]})
         ledger.step_line("translator", res)
         parsed, flags = _validate(batch, res,
@@ -231,12 +231,11 @@ DATA_PATHS = (OUT_DIR, TERMBASE_FILE, QUEUE_FILE, card.PLOT_FILE, card.CHARACTER
 UNIT_KEYS = ("batch", "chapter", "boundary")
 
 
-# Replay of finished Codex sessions of an uncommitted unit (killed run, or a restart after a usage limit): a step is
-# answered from the rollout of an earlier session when its prompt equals the stdin of the call exactly (verified on
-# real rollouts: the stored user message is the stdin byte for byte) and the session ran with the same model, effort
-# and role file text (stored stripped); a rollout without the role text is not replayed. Only successful, non-probe
-# sessions made after the last commit of translation data, and not named in flags.jsonl (those caused a hard stop),
-# are candidates.
+# Replay of finished sessions of an uncommitted unit (killed run, or a restart after a usage limit): a step is
+# answered from the replay store (`engine.store`: the answer text by session id, next to usage.jsonl) when an earlier
+# usage record has the same step, `input_hash` (role text + stdin), model, effort and unit keys. Records without
+# `input_hash` are never replayed. Only successful, non-probe sessions made after the last commit of translation
+# data, and not named in flags.jsonl (those caused a hard stop), are candidates.
 # `used` holds the sessions replayed in this attempt (a retry of the same prompt must reach the engine); `live` holds
 # those of real calls in this attempt (the chronicler retry would otherwise replay its own first answer). Both are
 # cleared when the unit restarts. Any problem means "no replay": it never stops the run.
@@ -244,8 +243,8 @@ UNIT_KEYS = ("batch", "chapter", "boundary")
 # (their ts is newer than the last data commit); to redo a unit with fresh sessions use `git revert` or delete the
 # files and commit.
 class _Replay:
-    def __init__(self, root: Path, usage_path: Path, sessions_dir: Path | str | None = None):
-        self.root, self.usage_path, self.sessions_dir = root, usage_path, sessions_dir
+    def __init__(self, root: Path, usage_path: Path):
+        self.root, self.usage_path = root, usage_path
         self.used: set[str] = set()
         self.live: set[str] = set()
 
@@ -267,23 +266,21 @@ class _Replay:
     def _find(self, inv: engine.Invocation, extra: dict) -> engine.Result | None:
         cutoff = self._cutoff()
         flagged = {r.get("session_id") for r in _jsonl(self.root / "flags.jsonl")}
-        role = engine.role_text(inv)
-        if role is None:
-            return None
+        want = engine.input_hash(inv)
         fits = []
         for r in _jsonl(self.usage_path):
             sid = r.get("session_id")
             if (sid and r.get("failure") is None and not r.get("probe") and r.get("step") == inv.step
                     and sid not in flagged | self.used | self.live
-                    and r.get("model") == inv.model and r.get("effort") == inv.effort
+                    and r.get("input_hash") == want and r.get("engine") == inv.engine and r.get("model") == inv.model and r.get("effort") == inv.effort
                     and all(r.get(k) == extra.get(k) for k in UNIT_KEYS)
                     and datetime.fromisoformat(r["ts"]) > cutoff):
                 fits.append((r["ts"], sid))
         for _, sid in sorted(fits, reverse=True):  # the latest answer first
-            rollout = engine.read_session(sid, self.sessions_dir)
-            if rollout and rollout[0] == inv.stdin and rollout[2] is not None and rollout[2].strip() == role:
+            answer = engine.load_answer(self.usage_path, sid)
+            if answer is not None:
                 self.used.add(sid)
-                return engine.Result(rollout[1], sid, engine.Tokens(), 0, 0.0)
+                return engine.Result(answer, sid, engine.Tokens(), 0, 0.0)
         return None
 
 
@@ -303,7 +300,7 @@ def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay: 
     if replay and (hit := replay.find(inv, extra)):  # no engine call, so no limit gate and no usage record
         ledger.replay_line(inv.step, hit)
         return hit
-    lim = _gate(cfg.limit_thresholds, limits, sleep, clock)
+    lim = _gate(cfg.limit_thresholds, limits, inv.engine, sleep, clock)
     res = _call_with_retry(call, inv, usage_path, {**extra, **_used_percent(lim)}, sleep)
     if replay and res.session_id:
         replay.live.add(res.session_id)
@@ -311,20 +308,19 @@ def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay: 
         if replay:
             replay.reset()
         print(f"    usage limit hit mid-{inv.step}, unit discarded: {res.failure.message[:200]}", flush=True)
-        _wait_after_limit_error(cfg.limit_thresholds, limits, sleep, clock)
+        _gate(cfg.limit_thresholds, limits, inv.engine, sleep, clock, refused=True)
         raise LimitRestart
     return res
-
-
-RESET_MARGIN = 120.0
 
 
 def _used_percent(lim: engine.Limits) -> dict:
     return {"usedPercent": {"5h": lim.primary.used_percent, "week": lim.secondary.used_percent}}
 
 
-# Waits are cut into naps of at most CHECK_EVERY, measured against the wall clock: time.sleep runs on the monotonic
-# clock, which stops during system suspend, so one long sleep would oversleep by the suspend's length.
+# The gate is one loop, before a call and after a usage-limit failure alike: read the limits of the step's engine;
+# if both windows are under their thresholds (known limits only), go; otherwise print a ledger line, nap CHECK_EVERY
+# and read again in waiting mode. The nap is cut into sleeps measured against the wall clock: time.sleep runs on the
+# monotonic clock, which stops during system suspend, so after a resume the nap ends no later than CHECK_EVERY.
 CHECK_EVERY = 300.0
 
 
@@ -332,46 +328,30 @@ def _over(thresholds: dict[str, float], lim: engine.Limits) -> list:
     return [(n, w) for n, w in lim.windows() if w.used_percent >= thresholds[n]]
 
 
-def _target(over: list) -> tuple[str, engine.Window, float]:
-    name, win = max(over, key=lambda nw: nw[1].resets_at)
-    return name, win, win.resets_at + RESET_MARGIN
-
-
-def _read(limits) -> engine.Limits:
+def _read(limits, engine_name: str, mode: str) -> engine.Limits | None:
     try:
-        return limits()
+        return limits(engine_name, mode)
     except engine.LimitReadError as e:
         raise HardStop(f"limit read: {e}") from e
 
 
-# Limits are re-read after every nap; the ЛИМИТ line is printed only when the wait target changes. A read that fails
-# before the target time is ignored (the network may still be down right after resume); after it, it stops the run.
-def _gate(thresholds: dict[str, float], limits, sleep, clock) -> engine.Limits:
-    lim, until = _read(limits), None
-    while True:
-        over = _over(thresholds, lim)
-        if not over:
-            return lim
-        name, win, new_until = _target(over)
-        if new_until != until:
-            until = new_until
-            ledger.limit_wait_line(name, win.used_percent, win.resets_at, until)
-        sleep(min(CHECK_EVERY, max(RESET_MARGIN, until - clock())))  # a stale resetsAt must not cause a tight loop
-        try:
-            lim = limits()
-        except engine.LimitReadError as e:
-            if clock() >= until:
-                raise HardStop(f"limit read: {e}") from e
-
-
-def _wait_after_limit_error(thresholds: dict[str, float], limits, sleep, clock) -> None:
-    lim = _read(limits)
-    over = _over(thresholds, lim) or [max(lim.windows(), key=lambda nw: nw[1].used_percent)]
-    name, win, until = _target(over)
-    ledger.limit_wait_line(name, win.used_percent, win.resets_at, until)
-    deadline = max(until, clock() + RESET_MARGIN)
+def _nap(sleep, clock) -> None:
+    deadline = clock() + CHECK_EVERY
     while (left := deadline - clock()) > 0:
         sleep(min(CHECK_EVERY, left))
+
+
+def _gate(thresholds: dict[str, float], limits, engine_name: str, sleep, clock, refused: bool = False) -> engine.Limits:
+    """`refused`: the engine just refused the call, so at least one nap precedes the next call."""
+    lim = _read(limits, engine_name, engine.WAITING if refused else engine.BEFORE_CALL)
+    while True:
+        over = _over(thresholds, lim) if lim else []
+        if lim and not over and not refused:
+            return lim
+        ledger.limit_wait_line(engine_name, lim, over, CHECK_EVERY)
+        _nap(sleep, clock)
+        refused = False
+        lim = _read(limits, engine_name, engine.WAITING)
 
 
 BACKOFF_FIRST, BACKOFF_MAX, PROGRESS_EVERY = 5.0, 60.0, 300.0
@@ -421,7 +401,7 @@ def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
     rows = card_now.find(prompt.original_text(batch))
     step, extra = cfg.steps["chronicler"], {"batch": [c.global_number for c in batch]}
     inv = engine.build_invocation("chronicler", step.role_file, step.model, step.effort,
-                                  prompt.chronicler(card_now, rows, batch, parsed), cwd=root)
+                                  prompt.chronicler(card_now, rows, batch, parsed), cwd=root, engine=step.engine)
     new, err = None, ""
     for _ in range(2):
         res = step_call(inv, extra)
@@ -440,7 +420,7 @@ def _chronicle(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
     if card.estimate_tokens(new.plot) > limit:
         step = cfg.steps["plot_shrink"]
         inv = engine.build_invocation("plot_shrink", step.role_file, step.model, step.effort,
-                                      prompt.plot_shrink(new.plot, limit), cwd=root)
+                                      prompt.plot_shrink(new.plot, limit), cwd=root, engine=step.engine)
         res = step_call(inv, extra)
         ledger.step_line("plot_shrink", res)
         if res.failure:
@@ -536,7 +516,7 @@ def _soft_pass(cfg: Config, batch: list[Chapter], parsed: list[mirror.ParsedChap
         if remarks:
             step = cfg.steps["pravka"]
             inv = engine.build_invocation("pravka", step.role_file, step.model, step.effort,
-                                          prompt.pravka(style, terms, ch, p, remarks, core), cwd=root)
+                                          prompt.pravka(style, terms, ch, p, remarks, core), cwd=root, engine=step.engine)
             res = step_call(inv, {"chapter": ch.global_number})
             ledger.step_line("pravka", res)
             if _apply_pravka(res, p, {n for n, _ in remarks}):

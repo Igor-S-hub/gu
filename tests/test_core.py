@@ -5,10 +5,10 @@ import subprocess
 import pytest
 
 from gu_pipeline import __main__ as cli
-from gu_pipeline import config, mirror, prompt, runner, termbase
+from gu_pipeline import config, engine, mirror, prompt, runner, termbase
 from gu_pipeline.corpus import Chapter
 from gu_pipeline.termbase import Termbase
-from test_run_loop import repo, fake, no_real_codex  # noqa: F401
+from test_run_loop import repo, fake, no_real_agent  # noqa: F401
 from test_termbase import answer_with_terms
 
 
@@ -73,8 +73,8 @@ def test_bad_core_file_line(tmp_path):
 def test_core_size_in_config(tmp_path):
     (tmp_path / "role.md").write_text("r")
     (tmp_path / "style.md").write_text("s")
-    base = ('batch_hanzi = 3000\nstyle = "style.md"\ncard = false\narbiter = false\nterm_check = false\n'
-            '[steps.translator]\nmodel = "m"\neffort = "low"\nrole_file = "role.md"\n')
+    base = ('batch_hanzi = 3000\nlimit = 98\nlimit_week = 99.9\nstyle = "style.md"\ncard = false\narbiter = false\nterm_check = false\n'
+            '[steps.translator]\nengine = "codex"\nmodel = "m"\neffort = "low"\nrole_file = "role.md"\n')
     (tmp_path / "p.toml").write_text(base)
     assert config.load(tmp_path / "p.toml").core_size == 15
     (tmp_path / "p.toml").write_text("core_size = 7\n" + base)
@@ -90,7 +90,7 @@ def test_project_config_sets_core_size():
 
 def test_every_pachka_of_a_volume_shares_the_prefix_and_core_is_committed_with_the_first(repo):
     root, cfg = repo
-    cfg = type(cfg)(100, cfg.style, cfg.steps, term_check=False, core_size=2)  # one глава per пачка
+    cfg = type(cfg)(100, cfg.style, cfg.steps, 80, 80, term_check=False, core_size=2)  # one глава per пачка
     (root / "termbase.txt").write_text("方源 | Фан Юань | персонаж\n春秋蝉 | Цикада | гу\n月光蛊 | Лунный гу | гу\n"
                                        "白凝冰 | Бай Нинбин | персонаж\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=root, check=True)
@@ -124,8 +124,8 @@ def test_core_command_prints_russian_veto_list(tmp_path, capsys):
     (tmp_path / "role.md").write_text("r")
     (tmp_path / "style.md").write_text("s")
     (tmp_path / "pipeline.toml").write_text(
-        'batch_hanzi = 3000\nstyle = "style.md"\ncard = false\narbiter = false\nterm_check = false\ncore_size = 5\n'
-        '[steps.translator]\nmodel = "m"\neffort = "low"\nrole_file = "role.md"\n')
+        'batch_hanzi = 3000\nlimit = 98\nlimit_week = 99.9\nstyle = "style.md"\ncard = false\narbiter = false\nterm_check = false\ncore_size = 5\n'
+        '[steps.translator]\nengine = "codex"\nmodel = "m"\neffort = "low"\nrole_file = "role.md"\n')
     assert cli.main(["core", "1", "--root", str(tmp_path), "--config", str(tmp_path / "pipeline.toml"),
                      "--original", str(tmp_path / "original")]) == 0
     out = capsys.readouterr().out
@@ -137,3 +137,9 @@ def test_core_command_prints_russian_veto_list(tmp_path, capsys):
               "--original", str(tmp_path / "original")])
     out = capsys.readouterr().out
     assert "春秋蝉" in out and "方源" not in out and "core.txt" in out
+
+
+def test_engine_names_are_exported_by_the_package_and_accepted_by_core():
+    assert set(engine.ENGINES) == {"codex", "claude"}
+    for name in engine.ENGINES:
+        engine.build_invocation("s", "role.md", "m", "low", "hi", engine=name)

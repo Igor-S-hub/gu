@@ -17,7 +17,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--limit-chapters", type=int, help="stop after at least N глав")
     r.add_argument("--from", dest="first", type=int, help="first global глава number to translate")
     r.add_argument("--to", dest="last", type=int, help="last global глава number to translate")
-    r.add_argument("--dry-run", action="store_true", help="print the translator invocation and the argv of each later step (placeholder messages, since they depend on model answers; conditional steps are marked), do not call codex")
+    r.add_argument("--dry-run", action="store_true", help="print the translator invocation and the argv of each later step (placeholder messages, since they depend on model answers; conditional steps are marked), do not call the agent")
     pr = sub.add_parser("probe", help="translate one глава with an empty карточка into probe-output/, change nothing else")
     pr.add_argument("target", help="<volume>/<n>, e.g. 4/18")
     pr.add_argument("--config", default="pipeline.toml")
@@ -46,29 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     cw.add_argument("--root", default=".")
     cw.add_argument("--threshold", type=int, help="override common_word_chapters")
     cw.add_argument("--enqueue", action="store_true", help="append them to the арбитр queue as common_word items")
-    pp = sub.add_parser("pilot-pack", help="pack two pilot variants for blind оценщики, with expense and plot growth")
-    pp.add_argument("variants", nargs=2, help="worktree roots of the two variants, labelled A and B in this order")
-    pp.add_argument("--chapters", required=True, help="global глава numbers, e.g. 1-20")
-    pp.add_argument("--original", default="original")
-    pp.add_argument("--out", default="pilot-eval")
-    pm = sub.add_parser("pilot-merge", help="check the оценщик reports and write merged.md")
-    pm.add_argument("--out", default="pilot-eval")
     args = ap.parse_args(argv)
-    if args.cmd in ("pilot-pack", "pilot-merge"):
-        from . import pilot
-        out = Path(args.out)
-        if args.cmd == "pilot-pack":
-            errors = pilot.pack(corpus.load(args.original), [Path(v) for v in args.variants],
-                                pilot.parse_range(args.chapters), out)
-            print("\n".join(errors) or f"packed: {out}/A, {out}/B, {out}/{pilot.EXPENSE_FILE}")
-            return 1 if errors else 0
-        text, errors = pilot.merge(out)
-        if errors:
-            print("\n".join(errors))
-            return 1
-        (out / pilot.MERGED_FILE).write_text(text, encoding="utf-8")
-        print(f"COMPLETE: {out / pilot.MERGED_FILE}")
-        return 0
     if args.cmd == "seed-check":
         from . import seed
         return seed.main(args.candidates, args.decisions, args.termbase, corpus.load(args.original), args.next)

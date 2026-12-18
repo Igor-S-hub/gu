@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import threading
+from pathlib import Path
+
+from ._proc import run_process
+from .types import Failure, Invocation, LimitReadError, Limits, Result, Tokens, Window
+
+# Observed on codex-cli 0.174.0. `codex exec --json` prints one event per line: `thread.started` (thread_id =
+# session_id), `item.completed` with an `agent_message` (the answer), `turn.completed` with `usage`, and `error` +
+# `turn.failed` on failure. Limits come from `codex app-server` (JSON-RPC on stdio): initialize, initialized, then
+# `account/rateLimits/read`, whose `result.rateLimits.primary/secondary` hold usedPercent and
+# resetsAt (epoch seconds).
+# `--strict-config` is used: typos in overrides fail the call. `--ignore-user-config` is not: it drops the global
+# config, the input grows to ~16K tokens and more tools appear. `exec`, `wait`, `request_user_input*` and
+# `collaboration.*` stay exposed: no known switch removes them, so the "no tools" test is an xfail.
+
+DISABLED_FEATURES = [
+    "shell_tool", "unified_exec", "apply_patch_freeform", "browser_use", "browser_use_external",
+    "computer_use", "goals", "plugins", "skill_search", "sleep_tool", "tool_suggest", "hooks",
+    # not in the spec list; removes more tools in 0.174.0
+    "code_mode_host", "multi_agent", "multi_agent_v2", "apps",
+]
+
+CONFIG_OVERRIDES = [
+    "include_apps_instructions=false",
+    "include_collaboration_mode_instructions=false",
+    "include_permissions_instructions=false",
+    "include_environment_context=false",
+    "project_doc_max_bytes=0",
+    "memories.use_memories=false",
+    'web_search="disabled"',
+]
+
+
+def shared_overrides(role_file: Path, effort: str) -> list[str]:
+    args: list[str] = []
+    for c in [f"model_reasoning_effort={effort}",
+              f"model_instructions_file={Path(role_file).resolve()}", *CONFIG_OVERRIDES]:
+        args += ["-c", c]
+    for f in DISABLED_FEATURES:
+        args += ["--disable", f]
+    return args
+
+
+def build_argv(role_file: Path, model: str, effort: str, cwd: Path | str) -> list[str]:
+    return ["codex", "exec", "--strict-config", "--json", "-m", model, "-s", "read-only",
+            "-C", str(Path(cwd).resolve()), *shared_overrides(role_file, effort)]
+
+
+def prompt_input_argv(inv: Invocation) -> list[str]:
+    shared: list[str] = []
+    for i, a in enumerate(inv.argv):
+        if a in ("-c", "--disable"):
+            shared += inv.argv[i:i + 2]
+    return ["codex", "debug", "prompt-input", *shared, inv.stdin]
+
+
+def parse_events(stdout: str) -> tuple[str | None, str | None, Tokens, str | None]:
+    text = session_id = error = None
+    tokens = Tokens()
+    for line in stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        kind = ev.get("type")
+        if kind == "thread.started":
+            session_id = ev.get("thread_id")
+        elif kind == "item.completed" and ev.get("item", {}).get("type") == "agent_message":
+            text = ev["item"].get("text")  # the last agent message is the answer
+        elif kind == "turn.completed":
+            u = ev.get("usage", {})
+            tokens = Tokens(u.get("input_tokens", 0), u.get("cached_input_tokens", 0),
+                            u.get("output_tokens", 0), u.get("reasoning_output_tokens", 0))
+        elif kind == "turn.failed":
+            error = ev.get("error", {}).get("message", "turn failed")
+        elif kind == "error" and error is None:
+            error = ev.get("message")
+    return text, session_id, tokens, error
+
+
+_LIMIT = re.compile(r"usage limit|rate limit|limit reached|quota", re.I)
+_RESET = re.compile(r"try again (?:at|in) ([^.\n]+)", re.I)
+_NETWORK = re.compile(r"\b(?:http|status|error)[ :]*5\d\d\b|\b5\d\d (?:internal|bad gateway|service|gateway)|"
+                      r"stream (?:disconnected|error|closed)|connection (?:reset|refused|closed|error)|"
+                      r"network error|timed out|timeout|error sending request|"
+                      r"temporarily unavailable|overloaded|dns", re.I)
+
+
+def classify_failure(message: str) -> Failure:
+    if _LIMIT.search(message):
+        m = _RESET.search(message)
+        return Failure("usage_limit", message, m.group(1).strip() if m else None)
+    if _NETWORK.search(message):
+        return Failure("network", message)
+    return Failure("other", message)
+
+
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def parse_rate_limits(response: dict) -> Limits:
+    try:
+        rl = response["result"]["rateLimits"]
+        wins = [Window(rl[k]["usedPercent"], rl[k]["resetsAt"])
+                for k in ("primary", "secondary")]
+    except (KeyError, TypeError) as e:
+        raise LimitReadError(f"unexpected rate limits response: {str(response)[:300]}") from e
+    if not all(_is_number(v) for w in wins for v in (w.used_percent, w.resets_at)):
+        raise LimitReadError(f"unexpected rate limits response: {str(response)[:300]}")
+    return Limits(*wins)
+
+
+# Only `account/rateLimits/read` is ever sent: the reset-credit data is ignored and nothing that could spend a
+# credit is called. No payload (timeout, app-server closed without answering, pipe errors, a JSON-RPC `error`) means
+# the limits are unknown: None. A malformed response and a missing binary are errors.
+def read_limits(mode: str, timeout: float = 60) -> Limits | None:  # always a fresh read: both modes alike
+    msgs = [{"id": 1, "method": "initialize",
+             "params": {"clientInfo": {"name": "gu_pipeline", "title": "gu_pipeline", "version": "0"}}},
+            {"method": "initialized"},
+            {"id": 2, "method": "account/rateLimits/read"}]
+    try:
+        proc = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True)
+    except OSError as e:
+        raise LimitReadError(str(e)) from e
+    timer = threading.Timer(timeout, proc.kill)
+    timer.start()
+    try:
+        proc.stdin.write("".join(json.dumps(m) + "\n" for m in msgs))
+        proc.stdin.flush()  # keep stdin open until the answer arrives
+        for line in proc.stdout:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("id") == 2:
+                if "error" in msg:
+                    return None
+                return parse_rate_limits(msg)
+        return None
+    except OSError:
+        return None
+    finally:
+        timer.cancel()
+        proc.kill()
+        proc.wait()
+
+
+# Failures are returned in `Result.failure`, never retried: the caller decides.
+def execute(inv: Invocation, timeout: float | None) -> Result:
+    code, out, err, duration, _ = run_process(inv.argv, inv.stdin, timeout)
+    text, session_id, tokens, error = parse_events(out)
+    failure = None
+    if code != 0 or error or text is None:
+        failure = classify_failure(error or err or "no answer")
+    return Result(None if failure else text, session_id, tokens, code,
+                  duration, failure, err)
+

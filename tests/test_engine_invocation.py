@@ -6,11 +6,14 @@ from pathlib import Path
 import pytest
 
 from gu_pipeline import engine
+from gu_pipeline.engine import _codex
 
 REPO = Path(__file__).resolve().parent.parent
 STEPS = ["переводчик", "правка", "летописец", "сжатие сюжета", "арбитр", "ретроправка", "рецензент примечаний"]
 MESSAGE = "Стабильная часть.\n[1] 春秋蝉醒来了。\n[2] Он проснулся — «ты»?\n"
 needs_codex = pytest.mark.skipif(shutil.which("codex") is None, reason="codex binary not available")
+# Disabled: there is no Codex subscription at the moment, so live `codex debug prompt-input` fails. Not deleted.
+live_codex = pytest.mark.skip(reason="no Codex subscription: live `codex debug prompt-input` is disabled")
 
 
 @pytest.fixture
@@ -23,7 +26,7 @@ def role_file(tmp_path):
 
 
 def build(step, role_file, **kw):
-    args = dict(step=step, role_file=role_file(step), model="gpt-x", effort="medium", message=MESSAGE, cwd=REPO)
+    args = dict(step=step, role_file=role_file(step), model="gpt-x", effort="medium", message=MESSAGE, cwd=REPO, engine="codex")
     args.update(kw)
     return engine.build_invocation(**args)
 
@@ -61,9 +64,8 @@ def test_argv_carries_config_overrides(role_file):
 
 
 @pytest.mark.parametrize("effort", ["high", "xhigh", "ultra"])
-def test_effort_above_medium_rejected(role_file, effort):
-    with pytest.raises(ValueError):
-        build("переводчик", role_file, effort=effort)
+def test_effort_is_passed_as_written(role_file, effort):
+    assert f"model_reasoning_effort={effort}" in flag_values(build("переводчик", role_file, effort=effort).argv, "-c")
 
 
 # --- rendered model-visible input ---
@@ -79,10 +81,11 @@ def tool_names(items):
 
 
 @needs_codex
+@live_codex
 @pytest.mark.parametrize("step", STEPS)
 def test_rendered_input_is_stripped(step, role_file):
     inv = build(step, role_file)
-    items = render(engine.prompt_input_argv(inv))
+    items = render(_codex.prompt_input_argv(inv))
     text = json.dumps(items, ensure_ascii=False)
     assert f"ROLE-MARKER for step {step}" in text
     assert "Write code and doocumentation in English" not in text  # CLAUDE.md content
@@ -98,16 +101,18 @@ REMOVED_BY_DISABLES = {"sleep"}  # exposed by default, removed by the --disable 
 
 
 @needs_codex
+@live_codex
 def test_disables_remove_tools(role_file):
     plain = tool_names(render([*PLAIN, "-c", f"model_instructions_file={role_file('x')}", MESSAGE]))
-    stripped = tool_names(render(engine.prompt_input_argv(build("переводчик", role_file))))
+    stripped = tool_names(render(_codex.prompt_input_argv(build("переводчик", role_file))))
     assert REMOVED_BY_DISABLES <= set(plain)  # positive control: the tool is there without disables
     assert not REMOVED_BY_DISABLES & set(stripped)
     assert not [n for n in stripped if n in ("shell", "exec_command", "apply_patch", "browser_use")]
 
 
 @needs_codex
+@live_codex
 @pytest.mark.xfail(strict=True, reason="known gap, codex 0.174.0: exec/wait/request_user_input*/collaboration.* "
-                                       "tools stay exposed with every known --disable (see engine docstring)")
+                                       "tools stay exposed with every known --disable (see the comment in gu_pipeline/engine/_codex.py)")
 def test_rendered_input_exposes_no_tools(role_file):
-    assert tool_names(render(engine.prompt_input_argv(build("переводчик", role_file)))) == []
+    assert tool_names(render(_codex.prompt_input_argv(build("переводчик", role_file)))) == []

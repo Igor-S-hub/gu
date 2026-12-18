@@ -8,3 +8,4 @@ probe-output/
 *.egg-info/
 arbiter/*.progress.json
 arbiter/*.progress.tmp
+.answers/
