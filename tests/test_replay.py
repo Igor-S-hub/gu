@@ -7,7 +7,7 @@ import pytest
 from gu_pipeline import card, engine, runner
 
 from test_chronicler import NEW, chs, git, no_real_codex, read, repo  # noqa: F401
-from test_engine_runner import rollout_lines, write_rollout
+from test_engine_core import rollout_lines, write_rollout
 from test_run_loop import FakeTime, commits, good_answer
 
 FUTURE = "2999-01-01T00:00:00+00:00"
