@@ -41,10 +41,10 @@ def repo(tmp_path):
     git(tmp_path, "config", "user.name", "t")
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-qm", "init")
-    steps = {"translator": Step("m", "medium", tmp_path / "role.md"),
-             "chronicler": Step("m2", "low", tmp_path / "chron.md"),
-             "plot_shrink": Step("m3", "low", tmp_path / "shrink.md")}
-    return tmp_path, Config(250, tmp_path / "style.md", steps, term_check=False, plot_limit_tokens=100)
+    steps = {"translator": Step("codex", "m", "medium", tmp_path / "role.md"),
+             "chronicler": Step("codex", "m2", "low", tmp_path / "chron.md"),
+             "plot_shrink": Step("codex", "m3", "low", tmp_path / "shrink.md")}
+    return tmp_path, Config(250, tmp_path / "style.md", steps, term_check=False, plot_limit_tokens=100, limit=80, limit_week=80)
 
 
 def calls(*answers):
@@ -192,7 +192,7 @@ def test_bad_card_table_stops_before_any_call(repo):
 
 def test_without_chronicler_step_the_card_is_not_used(repo):
     root, cfg = repo
-    cfg = Config(250, cfg.style, {"translator": cfg.steps["translator"]}, term_check=False)
+    cfg = Config(250, cfg.style, {"translator": cfg.steps["translator"]}, term_check=False, limit=80, limit_week=80)
     call, seen = calls(good_answer(chs()))
     runner.run(cfg, chs(), root, call=call)
     assert [i.step for i in seen] == ["translator"] and PLOT not in seen[0].stdin

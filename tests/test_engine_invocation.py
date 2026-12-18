@@ -26,7 +26,7 @@ def role_file(tmp_path):
 
 
 def build(step, role_file, **kw):
-    args = dict(step=step, role_file=role_file(step), model="gpt-x", effort="medium", message=MESSAGE, cwd=REPO)
+    args = dict(step=step, role_file=role_file(step), model="gpt-x", effort="medium", message=MESSAGE, cwd=REPO, engine="codex")
     args.update(kw)
     return engine.build_invocation(**args)
 
@@ -64,9 +64,8 @@ def test_argv_carries_config_overrides(role_file):
 
 
 @pytest.mark.parametrize("effort", ["high", "xhigh", "ultra"])
-def test_effort_above_medium_rejected(role_file, effort):
-    with pytest.raises(ValueError):
-        build("переводчик", role_file, effort=effort)
+def test_effort_is_passed_as_written(role_file, effort):
+    assert f"model_reasoning_effort={effort}" in flag_values(build("переводчик", role_file, effort=effort).argv, "-c")
 
 
 # --- rendered model-visible input ---

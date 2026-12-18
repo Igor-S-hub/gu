@@ -4,24 +4,21 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-ALLOWED_EFFORTS = ("none", "minimal", "low", "medium")
+ENGINES = ("codex", "claude")
+STEP_KEYS = ("engine", "model", "effort", "role_file")
+TOP_KEYS = frozenset({"batch_hanzi", "style", "steps", "limit", "limit_week", "term_check", "plot_limit_tokens",
+                      "arbiter_period", "note_review", "core_size", "common_word_chapters", "card", "arbiter"})
 
 
-# If quality is poor, change the model, not the effort.
-def check_effort(effort: str) -> str:
-    if effort not in ALLOWED_EFFORTS:
-        raise ValueError(
-            f"effort {effort!r} is not allowed (max medium; one of {', '.join(ALLOWED_EFFORTS)})"
-        )
-    return effort
-
-
+# Model and effort are opaque strings passed to the CLI as written; the tool has no effort policy of its own.
+# Policy for the config author: if translation quality is poor, change the model, not the effort.
 class ConfigError(Exception):
     pass
 
 
 @dataclass(frozen=True)
 class Step:
+    engine: str
     model: str
     effort: str
     role_file: Path
@@ -32,18 +29,18 @@ class Config:
     batch_hanzi: int
     style: Path
     steps: dict[str, Step]
-    limit_5h: float = 80.0  # percent; the 5-hour window at or above it pauses the run
+    limit: float  # percent; the 5-hour window at or above it pauses the run
+    limit_week: float  # percent; the weekly window at or above it pauses the run
     term_check: bool = True  # soft term check + правка; needs [steps.pravka]
     plot_limit_tokens: int = 1500  # карточка plot limit in estimated tokens
     arbiter_period: int = 50  # the арбитр runs at the first пачка boundary reaching each multiple
     note_review: bool = True  # switch for the рецензент примечаний (it also needs [steps.note_reviewer])
     core_size: int = 15  # entries in the ядро of a volume
-    limit_week: float = 80.0  # percent; the weekly window at or above it pauses the run
     common_word_chapters: int = 5  # a new term in at least this many earlier оригинал chapters is queued as a common word
 
     @property
     def limit_thresholds(self) -> dict[str, float]:
-        return {"5h": self.limit_5h, "week": self.limit_week}
+        return {"5h": self.limit, "week": self.limit_week}
 
     @property
     def arbiter_enabled(self) -> bool:
@@ -65,15 +62,28 @@ def load(path: Path | str = "pipeline.toml") -> Config:
     except OSError as e:
         raise ConfigError(f"cannot read config {path}: {e}") from e
     base = path.parent
+    unknown = sorted(set(raw) - TOP_KEYS)
+    if unknown:
+        raise ConfigError(f"config {path}: unknown key {unknown[0]!r}")
     try:
         steps = {}
         for name, s in raw["steps"].items():
+            for key in STEP_KEYS:
+                if key not in s:
+                    raise ConfigError(f"config {path}: step {name!r} is missing key {key!r}")
+            extra = sorted(set(s) - set(STEP_KEYS))
+            if extra:
+                raise ConfigError(f"config {path}: step {name!r} has unknown key {extra[0]!r}")
+            if s["engine"] not in ENGINES:
+                raise ConfigError(f"config {path}: step {name!r} has unknown engine {s['engine']!r} "
+                                  f"(one of {', '.join(ENGINES)})")
             role = base / s["role_file"]
             if not role.is_file():
                 raise ConfigError(f"role file for step {name!r} not found: {role}")
-            steps[name] = Step(s["model"], check_effort(s["effort"]), role)
+            steps[name] = Step(s["engine"], s["model"], s["effort"], role)
         style = base / raw["style"]
         batch_hanzi = int(raw["batch_hanzi"])
+        limit, limit_week = float(raw["limit"]), float(raw["limit_week"])
     except KeyError as e:
         raise ConfigError(f"config {path}: missing key {e}") from e
     if not style.is_file():
@@ -100,7 +110,6 @@ def load(path: Path | str = "pipeline.toml") -> Config:
     common_word_chapters = int(raw.get("common_word_chapters", 5))
     if common_word_chapters < 1:
         raise ConfigError(f"config {path}: common_word_chapters must be positive")
-    shared = float(raw.get("limit_threshold", 80))  # legacy key: one threshold for both windows
-    return Config(batch_hanzi, style, steps, float(raw.get("limit_5h", shared)), term_check,
+    return Config(batch_hanzi, style, steps, limit, limit_week, term_check,
                   int(raw.get("plot_limit_tokens", 1500)), period, bool(raw.get("note_review", True)), core_size,
-                  float(raw.get("limit_week", shared)), common_word_chapters)
+                  common_word_chapters)

@@ -22,7 +22,7 @@ def _module(engine: str):
 
 
 def build_invocation(step: str, role_file: Path, model: str, effort: str, message: str,
-                     cwd: Path | str = ".", engine: str = "codex") -> Invocation:
+                     cwd: Path | str = ".", *, engine: str) -> Invocation:
     argv = _module(engine).build_argv(role_file, model, effort, cwd)
     return Invocation(step, model, effort, argv, message, engine, Path(role_file))
 

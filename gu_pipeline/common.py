@@ -37,7 +37,7 @@ def missing_boundaries(root: Path, period: int, done_upto: int, report_path) -> 
 def ask_twice(step_name: str, cfg, root: Path, message: str, ids: set[int], step_call, boundary: int,
               parse, error_cls):
     step = cfg.steps[step_name]
-    inv = engine.build_invocation(step_name, step.role_file, step.model, step.effort, message, cwd=root)
+    inv = engine.build_invocation(step_name, step.role_file, step.model, step.effort, message, cwd=root, engine=step.engine)
     err = ""
     for _ in range(2):
         res = step_call(inv, {"boundary": boundary})

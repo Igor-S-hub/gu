@@ -33,10 +33,10 @@ def batches():
 
 
 def cfg_for(root, notes_on=True, **kw):
-    steps = {n: Step("m", "low", root / "role.md") for n in ("translator", "pravka")}
+    steps = {n: Step("codex", "m", "low", root / "role.md") for n in ("translator", "pravka")}
     if notes_on:
-        steps["note_reviewer"] = Step("mn", "medium", root / "role.md")
-    return Config(250, root / "style.md", steps, arbiter_period=3, term_check=False, **kw)
+        steps["note_reviewer"] = Step("codex", "mn", "medium", root / "role.md")
+    return Config(250, root / "style.md", steps, arbiter_period=3, term_check=False, **kw, limit=80, limit_week=80)
 
 
 def reviews(seen):

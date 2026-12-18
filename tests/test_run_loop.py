@@ -50,7 +50,7 @@ def repo(tmp_path):
     git("config", "user.name", "t")
     git("add", ".")
     git("commit", "-qm", "init")
-    cfg = Config(250, tmp_path / "style.md", {"translator": Step("m", "medium", tmp_path / "role.md")}, term_check=False)
+    cfg = Config(250, tmp_path / "style.md", {"translator": Step("codex", "m", "medium", tmp_path / "role.md")}, term_check=False, limit=80, limit_week=80)
     return tmp_path, cfg
 
 
@@ -347,7 +347,7 @@ def test_usage_jsonl_records_used_percent_of_both_windows(repo):
                limits=lambda: engine.Limits(win(12.5), win(34, mins=10080)))
     assert seen_extra[0]["usedPercent"] == {"5h": 12.5, "week": 34}
     p = root / "u.jsonl"
-    inv = engine.build_invocation("translator", root / "role.md", "m", "medium", "x")
+    inv = engine.build_invocation("translator", root / "role.md", "m", "medium", "x", engine="codex")
     engine.append_usage(p, inv, engine.Result("t", "s", engine.Tokens(), 0, 1), seen_extra[0])
     assert json.loads(p.read_text())["usedPercent"] == {"5h": 12.5, "week": 34}
 
@@ -379,9 +379,9 @@ def test_after_usage_limit_error_without_window_over_threshold_waits_on_highest_
 def test_usage_limit_in_a_later_step_discards_the_whole_pachka_and_redoes_it_from_the_translator(repo):
     root, cfg = repo
     chs = chapters()
-    shrink = Step("m3", "low", root / "role.md")
-    cfg = Config(250, cfg.style, {**cfg.steps, "chronicler": Step("m2", "low", root / "role.md"), "plot_shrink": shrink},
-                 term_check=False)
+    shrink = Step("codex", "m3", "low", root / "role.md")
+    cfg = Config(250, cfg.style, {**cfg.steps, "chronicler": Step("codex", "m2", "low", root / "role.md"), "plot_shrink": shrink},
+                 term_check=False, limit=80, limit_week=80)
     limit_err = engine.Result(None, "s", engine.Tokens(), 1, 0.1, engine.Failure("usage_limit", "usage limit"))
     card_ok = "<plot>\nX\n</plot>\n<characters>\n</characters>\n"
     answers = [good_answer(chs[:2]), limit_err, good_answer(chs[:2]), card_ok]
@@ -399,8 +399,8 @@ def test_usage_limit_in_a_later_step_discards_the_whole_pachka_and_redoes_it_fro
 
 def test_dry_run_prints_translator_and_the_argv_of_later_steps(repo, capsys):
     root, cfg = repo
-    cfg = Config(250, cfg.style, {**cfg.steps, "chronicler": Step("m2", "low", root / "role.md"),
-                                  "plot_shrink": Step("m3", "low", root / "role.md")}, term_check=False)
+    cfg = Config(250, cfg.style, {**cfg.steps, "chronicler": Step("codex", "m2", "low", root / "role.md"),
+                                  "plot_shrink": Step("codex", "m3", "low", root / "role.md")}, term_check=False, limit=80, limit_week=80)
     runner.run(cfg, chapters(), root, call=fake([], []), limit_chapters=1, dry_run=True)
     out = capsys.readouterr().out
     assert "-m m " in out and "then chronicler" in out and "-m m2 " in out and "then plot_shrink" in out
@@ -421,7 +421,7 @@ def test_main_reports_a_stop_raised_outside_a_step(monkeypatch, capsys):
 
 def test_gate_thresholds_are_per_window(repo):
     root, cfg = repo
-    cfg = Config(cfg.batch_hanzi, cfg.style, cfg.steps, limit_5h=97, term_check=False, limit_week=99.9)
+    cfg = Config(cfg.batch_hanzi, cfg.style, cfg.steps, limit=97, term_check=False, limit_week=99.9)
     chs = chapters()
     sleeps = []
     runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,

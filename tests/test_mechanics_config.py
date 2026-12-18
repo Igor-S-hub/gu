@@ -19,11 +19,13 @@ def test_orphan_mark_is_removed():
     assert "[^" not in mechanics.render_md(1, parsed([(1, "Текст[^4].")]))
 
 
-def write_cfg(tmp_path, role=True, style=True, effort="medium", optouts="card = false\narbiter = false\n"):
+def write_cfg(tmp_path, role=True, style=True, effort="medium", optouts="card = false\narbiter = false\n",
+              top="limit = 98\nlimit_week = 99.9\n", engine="codex", step_extra=""):
     (tmp_path / "pipeline.toml").write_text(
-        f'batch_hanzi = 3000\nstyle = "style.md"\n{optouts}[steps.translator]\nmodel = "m"\n'
-        f'effort = "{effort}"\nrole_file = "roles/t.md"\n'
-        f'[steps.pravka]\nmodel = "m"\neffort = "low"\nrole_file = "roles/t.md"\n', encoding="utf-8")
+        f'batch_hanzi = 3000\nstyle = "style.md"\n{top}{optouts}[steps.translator]\n{step_extra}'
+        f'model = "m"\neffort = "{effort}"\nrole_file = "roles/t.md"\n'
+        + (f'engine = "{engine}"\n' if engine else "") +
+        '[steps.pravka]\nengine = "codex"\nmodel = "m"\neffort = "low"\nrole_file = "roles/t.md"\n', encoding="utf-8")
     (tmp_path / "roles").mkdir(exist_ok=True)
     if role:
         (tmp_path / "roles/t.md").write_text("role")
@@ -48,9 +50,47 @@ def test_missing_role_or_style_is_a_startup_error(tmp_path):
         config.load(cfg)
 
 
-def test_effort_above_medium_rejected(tmp_path):
-    with pytest.raises(ValueError):
-        config.load(write_cfg(tmp_path, effort="high"))
+def test_any_effort_string_is_accepted_as_written(tmp_path):
+    assert config.load(write_cfg(tmp_path, effort="ultra-max")).steps["translator"].effort == "ultra-max"
+
+
+def test_both_engines_are_accepted_and_kept_per_step(tmp_path):
+    assert config.load(write_cfg(tmp_path, engine="claude")).steps["translator"].engine == "claude"
+    assert config.load(write_cfg(tmp_path)).steps["pravka"].engine == "codex"
+
+
+def test_unknown_engine_is_a_config_error(tmp_path):
+    with pytest.raises(config.ConfigError, match="gemini"):
+        config.load(write_cfg(tmp_path, engine="gemini"))
+
+
+def test_step_missing_engine_is_a_config_error_naming_the_key(tmp_path):
+    with pytest.raises(config.ConfigError, match="engine"):
+        config.load(write_cfg(tmp_path, engine=None))
+
+
+@pytest.mark.parametrize("key", ["limit", "limit_week"])
+def test_missing_threshold_is_a_config_error_naming_the_key(tmp_path, key):
+    top = {"limit": "limit_week = 99.9\n", "limit_week": "limit = 98\n"}[key]
+    with pytest.raises(config.ConfigError, match=key):
+        config.load(write_cfg(tmp_path, top=top))
+
+
+def test_thresholds_are_read(tmp_path):
+    cfg = config.load(write_cfg(tmp_path))
+    assert (cfg.limit, cfg.limit_week) == (98, 99.9)
+    assert cfg.limit_thresholds == {"5h": 98, "week": 99.9}
+
+
+@pytest.mark.parametrize("old", ["limit_5h = 80\n", "limit_threshold = 80\n", "limt = 1\n"])
+def test_unknown_top_level_key_is_a_config_error_naming_it(tmp_path, old):
+    with pytest.raises(config.ConfigError, match=old.split()[0]):
+        config.load(write_cfg(tmp_path, top="limit = 98\nlimit_week = 99.9\n" + old))
+
+
+def test_unknown_step_key_is_a_config_error_naming_it(tmp_path):
+    with pytest.raises(config.ConfigError, match="temperature"):
+        config.load(write_cfg(tmp_path, step_extra="temperature = 1\n"))
 
 
 def test_yo_removed_everywhere_and_orphan_definition_dropped():
@@ -62,7 +102,7 @@ def test_yo_removed_everywhere_and_orphan_definition_dropped():
 def card_cfg(tmp_path, extra="", steps=("chronicler", "plot_shrink")):
     optouts = ("" if "chronicler" in steps else "card = false\n") + ("" if "arbiter" in steps else "arbiter = false\n")
     path = write_cfg(tmp_path, optouts=optouts)
-    body = "".join(f'[steps.{s}]\nmodel = "m"\neffort = "low"\nrole_file = "roles/t.md"\n' for s in steps)
+    body = "".join(f'[steps.{s}]\nengine = "codex"\nmodel = "m"\neffort = "low"\nrole_file = "roles/t.md"\n' for s in steps)
     path.write_text(extra + path.read_text(encoding="utf-8") + body, encoding="utf-8")
     return path
 

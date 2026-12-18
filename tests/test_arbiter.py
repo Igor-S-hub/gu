@@ -48,10 +48,10 @@ def git(root, *a):
 
 
 def make_cfg(root, period=3, arbiter=True, term_check=True):
-    steps = {n: Step("m", "low", root / "role.md") for n in ("translator", "pravka")}
+    steps = {n: Step("codex", "m", "low", root / "role.md") for n in ("translator", "pravka")}
     if arbiter:
-        steps |= {"arbiter": Step("ma", "medium", root / "role.md"), "retropravka": Step("mr", "low", root / "role.md")}
-    return Config(250, root / "style.md", steps, term_check=term_check, arbiter_period=period)
+        steps |= {"arbiter": Step("codex", "ma", "medium", root / "role.md"), "retropravka": Step("codex", "mr", "low", root / "role.md")}
+    return Config(250, root / "style.md", steps, term_check=term_check, arbiter_period=period, limit=80, limit_week=80)
 
 
 @pytest.fixture

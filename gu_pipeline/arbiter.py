@@ -305,7 +305,7 @@ def _retro_chapter(cfg: Config, root: Path, tb: termbase.Termbase, ch: Chapter, 
     inv = engine.build_invocation("retropravka", step.role_file, step.model, step.effort,
                                   prompt.retropravka(style, tb, ch, body, new.zh, old.ru, new.ru, bad,
                                                      termbase.resolve_core(tb, stored.get(ch.volume, []))),
-                                  cwd=root)
+                                  cwd=root, engine=step.engine)
     res = step_call(inv, {"chapter": ch.global_number, "boundary": boundary})
     ledger.step_line("retropravka", res)
     fixed = _fixed_paragraphs(res, set(bad), body)
