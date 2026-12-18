@@ -12,7 +12,7 @@ from .types import Failure, Invocation, LimitReadError, Limits, Result, Tokens, 
 # Observed on codex-cli 0.174.0. `codex exec --json` prints one event per line: `thread.started` (thread_id =
 # session_id), `item.completed` with an `agent_message` (the answer), `turn.completed` with `usage`, and `error` +
 # `turn.failed` on failure. Limits come from `codex app-server` (JSON-RPC on stdio): initialize, initialized, then
-# `account/rateLimits/read`, whose `result.rateLimits.primary/secondary` hold usedPercent, windowDurationMins and
+# `account/rateLimits/read`, whose `result.rateLimits.primary/secondary` hold usedPercent and
 # resetsAt (epoch seconds).
 # `--strict-config` is used: typos in overrides fail the call. `--ignore-user-config` is not: it drops the global
 # config, the input grows to ~16K tokens and more tools appear. `exec`, `wait`, `request_user_input*` and
@@ -103,7 +103,7 @@ def classify_failure(message: str) -> Failure:
 def parse_rate_limits(response: dict) -> Limits:
     try:
         rl = response["result"]["rateLimits"]
-        wins = [Window(rl[k]["usedPercent"], rl[k]["windowDurationMins"], rl[k]["resetsAt"])
+        wins = [Window(rl[k]["usedPercent"], rl[k]["resetsAt"])
                 for k in ("primary", "secondary")]
     except (KeyError, TypeError) as e:
         raise LimitReadError(f"unexpected rate limits response: {str(response)[:300]}") from e
@@ -111,8 +111,9 @@ def parse_rate_limits(response: dict) -> Limits:
 
 
 # Only `account/rateLimits/read` is ever sent: the reset-credit data is ignored and nothing that could spend a
-# credit is called.
-def read_limits(timeout: float = 60) -> Limits:
+# credit is called. No payload (timeout, app-server closed without answering, pipe errors, a JSON-RPC `error`) means
+# the limits are unknown: None. A malformed response and a missing binary are errors.
+def read_limits(mode: str, timeout: float = 60) -> Limits | None:  # always a fresh read: both modes alike
     msgs = [{"id": 1, "method": "initialize",
              "params": {"clientInfo": {"name": "gu_pipeline", "title": "gu_pipeline", "version": "0"}}},
             {"method": "initialized"},
@@ -134,11 +135,11 @@ def read_limits(timeout: float = 60) -> Limits:
                 continue
             if msg.get("id") == 2:
                 if "error" in msg:
-                    raise LimitReadError(str(msg["error"])[:300])
+                    return None
                 return parse_rate_limits(msg)
-        raise LimitReadError("app-server closed without answering (or timed out)")
-    except OSError as e:
-        raise LimitReadError(str(e)) from e
+        return None
+    except OSError:
+        return None
     finally:
         timer.cancel()
         proc.kill()

@@ -4,7 +4,7 @@ import shlex
 from pathlib import Path
 
 from . import _codex
-from .types import Invocation, Limits, Result
+from .types import BEFORE_CALL, WAITING, Invocation, Limits, Result
 from .store import input_hash, save_answer
 from .usage import append_usage
 
@@ -27,8 +27,10 @@ def build_invocation(step: str, role_file: Path, model: str, effort: str, messag
     return Invocation(step, model, effort, argv, message, engine, Path(role_file))
 
 
-def read_limits(timeout: float = 60, engine: str = "codex") -> Limits:
-    return _module(engine).read_limits(timeout)
+def read_limits(engine: str, mode: str, timeout: float = 60) -> Limits | None:
+    if mode not in (BEFORE_CALL, WAITING):
+        raise ValueError(f"unknown limit read mode {mode!r}")
+    return _module(engine).read_limits(mode, timeout)
 
 
 # Failures are returned in `Result.failure`, never retried: the caller decides.
