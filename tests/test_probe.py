@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 from gu_pipeline import engine, runner
-from test_run_loop import chapters, commits, good_answer, repo, no_real_codex  # noqa: F401
+from test_run_loop import chapters, commits, good_answer, repo, no_real_agent  # noqa: F401
 
 
 def snapshot(root):

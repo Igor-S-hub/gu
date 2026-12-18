@@ -7,7 +7,7 @@ import pytest
 
 from gu_pipeline import card, engine, runner
 
-from test_chronicler import NEW, chs, git, no_real_codex, read, repo  # noqa: F401
+from test_chronicler import NEW, chs, git, no_real_agent, read, repo  # noqa: F401
 from test_run_loop import FakeTime, commits, good_answer
 
 FUTURE = "2999-01-01T00:00:00+00:00"
@@ -42,7 +42,7 @@ def never(inv, usage_path, extra=None):
 def seed(root, sid, inv, answer, **kw):
     """What a finished engine call leaves behind: a stored answer and a usage record with input_hash."""
     engine.save_answer(root / "usage.jsonl", sid, answer)
-    put_usage(root, usage_rec(sid, inv.step, **{"batch": [1], "model": inv.model, "effort": inv.effort,
+    put_usage(root, usage_rec(sid, inv.step, **{"batch": [1], "engine": inv.engine, "model": inv.model, "effort": inv.effort,
                                                 "input_hash": engine.input_hash(inv), **kw}))
 
 
@@ -80,7 +80,7 @@ def test_the_same_session_is_replayed_once_so_a_retry_reaches_the_engine(repo, t
 
 
 @pytest.mark.parametrize("what", ["flagged", "failed", "probe", "old", "other_input", "other_batch", "no_answer",
-                                  "other_model", "other_effort", "other_role", "no_hash", "record_without_model"])
+                                  "other_model", "other_engine", "record_without_engine", "other_effort", "other_role", "no_hash", "record_without_model"])
 def test_unfit_sessions_are_not_replayed(repo, tmp_path, what):
     root, cfg = repo
     inv = record_flow(root, cfg, good_answer(chs()), NEW)[0]
@@ -99,6 +99,10 @@ def test_unfit_sessions_are_not_replayed(repo, tmp_path, what):
         kw["batch"] = [2]
     elif what == "other_model":
         kw["model"] = "another"
+    elif what == "other_engine":
+        kw["engine"] = "claude"
+    elif what == "record_without_engine":
+        kw["engine"] = None
     elif what == "other_effort":
         kw["effort"] = "high"
     elif what == "other_role":

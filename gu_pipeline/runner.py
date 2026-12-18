@@ -272,7 +272,7 @@ class _Replay:
             sid = r.get("session_id")
             if (sid and r.get("failure") is None and not r.get("probe") and r.get("step") == inv.step
                     and sid not in flagged | self.used | self.live
-                    and r.get("input_hash") == want and r.get("model") == inv.model and r.get("effort") == inv.effort
+                    and r.get("input_hash") == want and r.get("engine") == inv.engine and r.get("model") == inv.model and r.get("effort") == inv.effort
                     and all(r.get(k) == extra.get(k) for k in UNIT_KEYS)
                     and datetime.fromisoformat(r["ts"]) > cutoff):
                 fits.append((r["ts"], sid))

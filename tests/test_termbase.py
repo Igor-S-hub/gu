@@ -8,7 +8,7 @@ import pytest
 from gu_pipeline import prompt, runner, termbase
 from gu_pipeline.corpus import Chapter
 from gu_pipeline.termbase import Entry, Termbase
-from test_run_loop import repo, fake, chapters, no_real_codex, read_flags  # noqa: F401
+from test_run_loop import repo, fake, chapters, no_real_agent, read_flags  # noqa: F401
 
 
 def tb(*lines):

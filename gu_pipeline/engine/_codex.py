@@ -100,6 +100,10 @@ def classify_failure(message: str) -> Failure:
     return Failure("other", message)
 
 
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def parse_rate_limits(response: dict) -> Limits:
     try:
         rl = response["result"]["rateLimits"]
@@ -107,6 +111,8 @@ def parse_rate_limits(response: dict) -> Limits:
                 for k in ("primary", "secondary")]
     except (KeyError, TypeError) as e:
         raise LimitReadError(f"unexpected rate limits response: {str(response)[:300]}") from e
+    if not all(_is_number(v) for w in wins for v in (w.used_percent, w.resets_at)):
+        raise LimitReadError(f"unexpected rate limits response: {str(response)[:300]}")
     return Limits(*wins)
 
 
