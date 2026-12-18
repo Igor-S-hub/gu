@@ -114,6 +114,6 @@ def test_disables_remove_tools(role_file):
 @needs_codex
 @live_codex
 @pytest.mark.xfail(strict=True, reason="known gap, codex 0.174.0: exec/wait/request_user_input*/collaboration.* "
-                                       "tools stay exposed with every known --disable (see engine docstring)")
+                                       "tools stay exposed with every known --disable (see the comment in gu_pipeline/engine/_codex.py)")
 def test_rendered_input_exposes_no_tools(role_file):
     assert tool_names(render(_codex.prompt_input_argv(build("переводчик", role_file)))) == []

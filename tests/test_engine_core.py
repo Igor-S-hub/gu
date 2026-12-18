@@ -152,4 +152,5 @@ def test_role_file_text_is_read_from_the_invocation(fake, tmp_path):
     i = inv(tmp_path)
     (tmp_path / "role.md").write_text("Role text.\n\n")
     assert engine.role_text(i) == "Role text."
-    assert engine.role_text(engine.Invocation("s", "m", "e", ["codex"], "x")) is None
+    (tmp_path / "role.md").unlink()
+    assert engine.role_text(i) is None  # unreadable role file

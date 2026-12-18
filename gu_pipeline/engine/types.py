@@ -11,8 +11,8 @@ class Invocation:
     effort: str
     argv: list[str]
     stdin: str
-    engine: str = "codex"
-    role_file: Path | None = None
+    engine: str
+    role_file: Path
 
 
 @dataclass
