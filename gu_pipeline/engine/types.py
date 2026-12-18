@@ -52,6 +52,7 @@ class Window:
 class Limits:
     primary: Window    # 5 hours
     secondary: Window  # week
+    stale: str | None = None  # why a refresh failed, when these are the last known limits and not a fresh read
 
     def windows(self) -> list[tuple[str, Window]]:
         return [("5h", self.primary), ("week", self.secondary)]

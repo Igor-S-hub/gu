@@ -4,12 +4,12 @@ import json
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
 from ._proc import run_process
-from .types import BEFORE_CALL, Failure, Invocation, LimitReadError, Limits, Result, Tokens, Window
+from .types import Failure, Invocation, LimitReadError, Limits, Result, Tokens, Window
 
 # Observed on claude 2.1.352 (fixtures in tests/fixtures/claude). `claude -p --output-format stream-json --verbose`
 # prints one JSON object per line: `system`/`init` (session_id, also with --no-session-persistence), `assistant`,
@@ -138,15 +138,16 @@ def classify_failure(message: str, api_status: int | None = None) -> Failure:
 
 # --- limits ---------------------------------------------------------------------------------------------------
 # The module (one per process, hence one run of the tool) remembers the last known limits, the wall-clock time they
-# were obtained, the number of calls made by then, and the wall-clock time of the last `/usage` attempt, whatever
-# it returned. Before a call the value is valid if it was obtained after the last call (from that call's event, or
-# from a `/usage` read since): otherwise `/usage` is asked, which also happens at the start of a run. While waiting
-# the value is used until it is WAIT_REFRESH old, and `/usage` is not asked again within WAIT_REFRESH of the last
-# attempt, so an unknown answer is not retried on every nap. Both ages are wall-clock (time.time keeps counting
-# through a host sleep). An old value is never served as current: unknown it is.
+# were obtained, the wall-clock time of the last `/usage` attempt, whatever it returned, and why that attempt gave
+# no value. One rule for every mode: a value younger than WAIT_REFRESH is served as is; an older one (or none) is
+# refreshed through `/usage`, but not more often than once per WAIT_REFRESH, so an unknown answer is not retried on
+# every nap. A failed refresh never discards the last known value: it is served however old, marked `stale` with the
+# reason, and the caller judges it (a window whose reset time has passed counts as reset). None only means that no
+# value has ever been obtained. A `rate_limit_event` of a call replaces the value at once. Ages are wall-clock
+# (time.time keeps counting through a host sleep).
 # `/usage` (no model call, cost 0): `usage_report` is a top-level field of its `assistant` event; `rate_limits` is
 # null (seen on 2.1.352) or its `limits` is null when the CLI's request to the usage endpoint failed: unknown,
-# not cached. The human-readable text is never parsed (it may show stale numbers).
+# which never replaces a known value. The human-readable text is never parsed (it may show stale numbers).
 WAIT_REFRESH = 30 * 60.0
 USAGE_ARGV = ["claude", "-p", "/usage", "--output-format", "stream-json", "--verbose", "--tools", "",
               "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
@@ -155,11 +156,10 @@ _now = time.time
 
 @dataclass
 class _Known:
-    calls: int = 0                    # model calls made so far
     limits: Limits | None = None      # last known limits
     obtained: float = 0.0             # wall-clock time of `limits`
-    obtained_calls: int = 0           # `calls` when `limits` were obtained
     attempted: float | None = None    # wall-clock time of the last `/usage` attempt
+    unknown: str | None = None        # why the last `/usage` attempt gave no value (None: it did, or none was made)
 
 
 _known = _Known()
@@ -197,7 +197,8 @@ def _usage_window(rows: list, kind: str) -> Window:
     return Window(float(pct), when.timestamp())
 
 
-def parse_usage(stdout: str) -> Limits | None:
+def parse_usage(stdout: str) -> Limits | str:
+    """Limits, or the reason they are unknown."""
     reports = []
     for line in stdout.splitlines():
         if not line.strip():
@@ -214,47 +215,49 @@ def parse_usage(stdout: str) -> Limits | None:
         raise LimitReadError("/usage has no usage_report.rate_limits")
     limits = reports[0]["rate_limits"]
     if limits is None:
-        return None
+        return "rate_limits null"
     if not isinstance(limits, dict) or "limits" not in limits:
         raise LimitReadError("/usage rate_limits has no limits")
     rows = limits["limits"]
     if rows is None:
-        return None
+        return "limits null"
     if not isinstance(rows, list):
         raise LimitReadError("/usage limits is not a list")
     return Limits(_usage_window(rows, "session"), _usage_window(rows, "weekly_all"))
 
 
-def _ask_usage(timeout: float) -> Limits | None:
+def _ask_usage(timeout: float) -> Limits | str:
     try:
         ran = run_process(USAGE_ARGV, "", timeout, _child_env())
     except OSError as e:
         raise LimitReadError(f"cannot run claude /usage: {e}") from e
     if ran.timed_out:  # unknown
-        return None
+        return "timeout"
     if ran.code != 0:
         raise LimitReadError(f"claude /usage exited with {ran.code}: {(ran.err or ran.out).strip()[:300]}")
     return parse_usage(ran.out)
 
 
 def read_limits(mode: str, timeout: float = 60) -> Limits | None:
+    """`mode` is ignored: the rule is the same before a call and while waiting."""
     k, now = _known, _now()
-    if k.limits:
-        if k.obtained_calls == k.calls if mode == BEFORE_CALL else now - k.obtained < WAIT_REFRESH:
-            return k.limits
-    if mode != BEFORE_CALL and k.attempted is not None and now - k.attempted < WAIT_REFRESH:
-        return None
-    k.attempted = now
-    lim = _ask_usage(timeout)
-    if lim:
-        k.limits, k.obtained, k.obtained_calls = lim, now, k.calls
-    return lim
+    if k.limits is not None and now - k.obtained < WAIT_REFRESH:
+        return k.limits
+    if k.attempted is None or now - k.attempted >= WAIT_REFRESH:
+        k.attempted = now
+        got = _ask_usage(timeout)
+        if isinstance(got, Limits):
+            k.limits, k.obtained, k.unknown = got, now, None
+        else:
+            k.unknown = got
+    if k.limits is not None and k.unknown:
+        return replace(k.limits, stale=f"/usage: {k.unknown}")
+    return k.limits
 
 
 # Failures are returned in `Result.failure`, never retried: the caller decides.
 def execute(inv: Invocation, timeout: float | None) -> Result:
     code, out, err, duration, _ = run_process(inv.argv, inv.stdin, timeout, _child_env())
-    _known.calls += 1
     parsed, failure = None, None
     try:
         parsed = parse_stream(out)
@@ -274,7 +277,7 @@ def execute(inv: Invocation, timeout: float | None) -> Result:
         elif code != 0:
             failure = Failure("other", f"exit code {code}: {err.strip()[:300]}")
     if parsed and parsed.rate_limit:
-        _known.limits, _known.obtained, _known.obtained_calls = _from_event(parsed.rate_limit), _now(), _known.calls
+        _known.limits, _known.obtained, _known.unknown = _from_event(parsed.rate_limit), _now(), None
     if not parsed:
         return Result(None, None, Tokens(), code, duration, failure, err)
     return Result(None if failure else parsed.text, parsed.session_id, parsed.tokens, code, duration, failure, err,

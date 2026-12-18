@@ -52,7 +52,7 @@ def wait_line(total_seconds: float) -> None:
 
 
 def limit_wait_line(engine: str, lim, over: list, nap: float) -> None:
-    """One line per nap of the limit gate. `lim` is None when the limits are unknown; `over` the windows at or over."""
+    """One line per nap of the limit gate. `lim` is None when no limits were ever obtained; `lim.stale` marks the last known ones; `over` the windows at or over."""
     fmt = lambda t: datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
     if lim is None:
         state = "лимиты неизвестны"
@@ -60,4 +60,6 @@ def limit_wait_line(engine: str, lim, over: list, nap: float) -> None:
         state = ", ".join(f"окно {n} {w.used_percent:g}%, сброс {fmt(w.resets_at)}" for n, w in over)
     else:
         state = "вызов отклонён при лимитах ниже порога"
+    if lim is not None and lim.stale:
+        state += f" (устарело, {lim.stale})"
     print(f"ЛИМИТ: {engine}: {state}, ждём {nap / 60:g} мин", flush=True)

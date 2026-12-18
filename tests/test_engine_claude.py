@@ -387,6 +387,8 @@ def test_usage_exit_code_and_missing_binary_are_errors(monkeypatch, clock):
     Cli(monkeypatch, code=1, stderr="not logged in")
     with pytest.raises(engine.LimitReadError, match="not logged in"):
         engine.read_limits("claude", engine.BEFORE_CALL)
+    from gu_pipeline.engine import _claude
+    _claude.forget_limits()
     Cli(monkeypatch, usage_exc=FileNotFoundError("claude"))
     with pytest.raises(engine.LimitReadError):
         engine.read_limits("claude", engine.BEFORE_CALL)
@@ -411,13 +413,13 @@ def test_previous_calls_event_is_used_before_the_next_call_without_usage(monkeyp
     assert pct(lim) == (30, 36) and (lim.primary.resets_at, lim.secondary.resets_at) == (1797627000, 1797775200)
 
 
-def test_last_call_without_an_event_asks_usage(monkeypatch, clock, tmp_path):
+def test_last_call_without_an_event_keeps_the_young_cache_and_asks_no_usage(monkeypatch, clock, tmp_path):
     cli = Cli(monkeypatch)
     call(tmp_path)                                      # has an event, cached
     cli.stream = NO_EVENT_STREAM
-    call(tmp_path)                                      # no event: the older cached value is not "after the last call"
-    assert engine.read_limits("claude", engine.BEFORE_CALL) is not None
-    assert cli.asked == ["call", "call", "usage"]
+    call(tmp_path)                                      # no event: the cache stays
+    assert pct(engine.read_limits("claude", engine.BEFORE_CALL)) == (30, 36)
+    assert cli.asked == ["call", "call"]
 
 
 def test_usage_read_after_the_last_call_serves_the_next_before_call_read(monkeypatch, clock, tmp_path):
@@ -428,12 +430,12 @@ def test_usage_read_after_the_last_call_serves_the_next_before_call_read(monkeyp
     assert cli.asked == ["call", "usage"]
 
 
-def test_new_call_invalidates_the_cache_for_before_call(monkeypatch, clock, tmp_path):
+def test_a_call_does_not_invalidate_a_young_cache(monkeypatch, clock, tmp_path):
     cli = Cli(monkeypatch, stream=NO_EVENT_STREAM)
     engine.read_limits("claude", engine.BEFORE_CALL)
     call(tmp_path)
     engine.read_limits("claude", engine.BEFORE_CALL)
-    assert cli.asked == ["usage", "call", "usage"]
+    assert cli.asked == ["usage", "call"]
 
 
 def refused_stream():
@@ -501,11 +503,11 @@ def test_unknown_usage_is_not_asked_again_within_30_minutes_of_the_attempt(monke
     assert cli.asked == ["usage", "usage"]
 
 
-def test_before_call_after_unknown_usage_still_asks_again(monkeypatch, clock):
+def test_before_call_after_unknown_usage_does_not_ask_again_within_30_minutes(monkeypatch, clock):
     cli = Cli(monkeypatch, usage=USAGE_NULL)
     engine.read_limits("claude", engine.BEFORE_CALL)
     engine.read_limits("claude", engine.BEFORE_CALL)
-    assert cli.asked == ["usage", "usage"]
+    assert cli.asked == ["usage"]
 
 
 def test_timeout_counts_as_an_attempt(monkeypatch, clock):
@@ -516,18 +518,59 @@ def test_timeout_counts_as_an_attempt(monkeypatch, clock):
     assert cli.asked == ["usage"]
 
 
-def test_known_value_older_than_30_minutes_is_not_served_after_a_failed_refresh(monkeypatch, clock):
+def test_known_value_older_than_30_minutes_survives_a_failed_refresh_and_says_why(monkeypatch, clock):
+    cli = Cli(monkeypatch)
+    first = engine.read_limits("claude", engine.WAITING)
+    assert first.stale is None
+    clock.now += 31 * 60
+    cli.usage = USAGE_NULL
+    lim = engine.read_limits("claude", engine.WAITING)
+    assert pct(lim) == (35, 37) and lim.stale == "/usage: rate_limits null"
+    clock.now += 300
+    lim = engine.read_limits("claude", engine.BEFORE_CALL)          # one rule for every mode, no new attempt
+    assert pct(lim) == (35, 37) and lim.stale == "/usage: rate_limits null"
+    assert cli.asked == ["usage", "usage"]
+    clock.now += 30 * 60
+    cli.usage = USAGE_OK
+    assert engine.read_limits("claude", engine.WAITING).stale is None
+    assert cli.asked == ["usage", "usage", "usage"]
+
+
+@pytest.mark.parametrize("usage,exc,reason", [
+    (USAGE_NULL, None, "rate_limits null"),
+    (usage_with(None), None, "limits null"),
+    (None, subprocess.TimeoutExpired("claude", 1), "timeout"),
+])
+def test_stale_reason_names_the_unknown_answer(monkeypatch, clock, usage, exc, reason):
+    cli = Cli(monkeypatch)
+    engine.read_limits("claude", engine.WAITING)
+    clock.now += 31 * 60
+    if usage:
+        cli.usage = usage
+    cli.usage_exc = exc
+    assert engine.read_limits("claude", engine.WAITING).stale == f"/usage: {reason}"
+
+
+def test_a_read_error_leaves_the_old_value_untouched(monkeypatch, clock):
+    cli = Cli(monkeypatch)
+    first = engine.read_limits("claude", engine.WAITING)
+    clock.now += 31 * 60
+    cli.usage = "garbage\n"
+    with pytest.raises(engine.LimitReadError):
+        engine.read_limits("claude", engine.WAITING)
+    after = engine.read_limits("claude", engine.WAITING)
+    assert (after.primary, after.secondary) == (first.primary, first.secondary)
+
+
+def test_an_event_after_a_failed_refresh_replaces_the_stale_value(monkeypatch, clock, tmp_path):
     cli = Cli(monkeypatch)
     engine.read_limits("claude", engine.WAITING)
     clock.now += 31 * 60
     cli.usage = USAGE_NULL
-    assert engine.read_limits("claude", engine.WAITING) is None
-    clock.now += 300
-    assert engine.read_limits("claude", engine.WAITING) is None
-    clock.now += 30 * 60
-    cli.usage = USAGE_OK
-    assert engine.read_limits("claude", engine.WAITING) is not None
-    assert cli.asked == ["usage", "usage", "usage"]
+    assert engine.read_limits("claude", engine.WAITING).stale
+    call(tmp_path)
+    lim = engine.read_limits("claude", engine.WAITING)
+    assert pct(lim) == (30, 36) and lim.stale is None
 
 
 def test_usage_result_with_is_error_is_an_error(monkeypatch, clock):

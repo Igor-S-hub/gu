@@ -28,7 +28,8 @@ def build_invocation(step: str, role_file: Path, model: str, effort: str, messag
     return Invocation(step, model, effort, argv, message, engine, Path(role_file))
 
 
-# `read_limits` returns `Limits`, or None when the engine reports its limits as unknown (the gate treats that as not ok).
+# `read_limits` returns `Limits`, or None when the engine has never reported its limits (the gate treats that as not ok).
+# `Limits.stale` is set when the values are the last known ones after a failed refresh; the caller judges their age.
 # A malformed payload raises `LimitReadError`.
 def read_limits(engine: str, mode: str, timeout: float = 60) -> Limits | None:
     if mode not in (BEFORE_CALL, WAITING):

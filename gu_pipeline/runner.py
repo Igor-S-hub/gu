@@ -324,8 +324,9 @@ def _used_percent(lim: engine.Limits) -> dict:
 CHECK_EVERY = 300.0
 
 
-def _over(thresholds: dict[str, float], lim: engine.Limits) -> list:
-    return [(n, w) for n, w in lim.windows() if w.used_percent >= thresholds[n]]
+def _over(thresholds: dict[str, float], lim: engine.Limits, now: float) -> list:
+    """Windows at or over their threshold; a window whose reset time has passed is reset, so not over."""
+    return [(n, w) for n, w in lim.windows() if w.resets_at > now and w.used_percent >= thresholds[n]]
 
 
 def _read(limits, engine_name: str, mode: str) -> engine.Limits | None:
@@ -345,7 +346,7 @@ def _gate(thresholds: dict[str, float], limits, engine_name: str, sleep, clock, 
     """`refused`: the engine just refused the call, so at least one nap precedes the next call."""
     lim = _read(limits, engine_name, engine.WAITING if refused else engine.BEFORE_CALL)
     while True:
-        over = _over(thresholds, lim) if lim else []
+        over = _over(thresholds, lim, clock()) if lim else []
         if lim and not over and not refused:
             return lim
         ledger.limit_wait_line(engine_name, lim, over, CHECK_EVERY)

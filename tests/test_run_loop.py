@@ -410,6 +410,34 @@ def test_gate_unknown_limits_nap_and_recheck(repo, capsys):
     assert out.count("ЛИМИТ") == 2 and "неизвестны" in out
 
 
+def test_gate_window_whose_reset_time_has_passed_counts_as_reset(repo):
+    root, cfg = repo
+    chs = chapters()
+    t = FakeTime(now=2000.0)
+    reads = Reads(engine.Limits(win(99, resets=1500.0), win(10)))      # over the threshold, but already reset
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1, sleep=t.sleep,
+               clock=t.clock, limits=reads)
+    assert t.sleeps == []
+
+
+def test_gate_window_not_yet_reset_still_waits(repo):
+    root, cfg = repo
+    chs = chapters()
+    t = FakeTime(now=2000.0)
+    reads = Reads(engine.Limits(win(99, resets=2100.0), win(10)), ok())
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1, sleep=t.sleep,
+               clock=t.clock, limits=reads)
+    assert t.sleeps == [300]
+
+
+def test_ledger_line_marks_a_stale_value_with_the_reason(capsys):
+    from gu_pipeline import ledger
+    lim = engine.Limits(win(73, resets=1797627000.0), win(10), stale="/usage: timeout")
+    ledger.limit_wait_line("claude", lim, lim.windows()[:1], 300)
+    out = capsys.readouterr().out
+    assert "окно 5h 73%" in out and "(устарело, /usage: timeout)" in out and out.rstrip().endswith("ждём 5 мин")
+
+
 def test_gate_nap_is_measured_against_the_wall_clock(repo):
     root, cfg = repo
     chs = chapters()
