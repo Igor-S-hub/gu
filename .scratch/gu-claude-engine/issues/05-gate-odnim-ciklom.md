@@ -4,10 +4,10 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The engine API reads limits for a given движок, in "before a call" or "waiting" mode; the runner passes the step's движок.
-- [ ] Limits can be "unknown"; the gate treats that as not ok and naps.
-- [ ] After a usage-limit failure the unit is discarded as today and the same loop runs.
-- [ ] The window-length field of the limits type is dropped.
-- [ ] Run-loop tests (injected limits, fake clock/sleep): under → go; over → nap and recheck; unknown → nap and recheck; after a usage-limit failure → same loop; the gate uses the step's движок; ledger line printed; malformed payload → hard stop.
+- [x] The engine API reads limits for a given движок, in "before a call" or "waiting" mode; the runner passes the step's движок.
+- [x] Limits can be "unknown"; the gate treats that as not ok and naps.
+- [x] After a usage-limit failure the unit is discarded as today and the same loop runs.
+- [x] The window-length field of the limits type is dropped.
+- [x] Run-loop tests (injected limits, fake clock/sleep): under → go; over → nap and recheck; unknown → nap and recheck; after a usage-limit failure → same loop; the gate uses the step's движок; ledger line printed; malformed payload → hard stop.
