@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+import shlex
+from pathlib import Path
+
+from . import _codex
+from .types import Invocation, Limits, Result
+from .usage import append_usage
+
+DEFAULT_TIMEOUT = 3600  # seconds; a hung call counts as a network failure
+
+# Dispatch by движок: the only place that knows the private modules.
+_MODULES = {"codex": _codex}
+
+
+def _module(engine: str):
+    try:
+        return _MODULES[engine]
+    except KeyError:
+        raise ValueError(f"unknown engine {engine!r}") from None
+
+
+def build_invocation(step: str, role_file: Path, model: str, effort: str, message: str,
+                     cwd: Path | str = ".", engine: str = "codex") -> Invocation:
+    argv = _module(engine).build_argv(role_file, model, effort, cwd)
+    return Invocation(step, model, effort, argv, message, engine, Path(role_file))
+
+
+def read_limits(timeout: float = 60, engine: str = "codex") -> Limits:
+    return _module(engine).read_limits(timeout)
+
+
+# Failures are returned in `Result.failure`, never retried: the caller decides.
+def run(inv: Invocation, usage_path: Path | str = "usage.jsonl", dry_run: bool = False,
+        extra: dict | None = None, timeout: float | None = DEFAULT_TIMEOUT) -> Result | None:
+    if dry_run:
+        print(shlex.join(inv.argv) + "  <<< " + repr(inv.stdin[:80]))
+        return None
+    res = _module(inv.engine).execute(inv, timeout)
+    append_usage(Path(usage_path), inv, res, extra)
+    return res
