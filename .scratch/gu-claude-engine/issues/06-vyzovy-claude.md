@@ -4,13 +4,13 @@
 
 **Blocked by:** 02, 03, 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Argv carries every isolation flag; model and effort are passed as written; the two env vars are absent in the child environment.
-- [ ] Stream-json is parsed: answer from the `result` event, session id from `system`/`init`, tokens mapped roughly (input = input + cache creation + cache read; cached = cache read; reasoning = thinking tokens).
-- [ ] `is_error: true` with `subtype: success` is a failure.
-- [ ] A stderr warning about an unknown effort level makes the call a failure of kind `other`.
-- [ ] "You've hit your … limit · resets …" (session, weekly, per-model) → `usage_limit`; overload/5xx/network → `network`; anything else → `other`.
-- [ ] Output that does not have the expected shape is a failure, not a guessed answer.
-- [ ] `--dry-run` prints the Claude command line.
-- [ ] Tests use fixtures recorded from real CLI output with faked `subprocess`.
+- [x] Argv carries every isolation flag; model and effort are passed as written; the two env vars are absent in the child environment.
+- [x] Stream-json is parsed: answer from the `result` event, session id from `system`/`init`, tokens mapped roughly (input = input + cache creation + cache read; cached = cache read; reasoning = thinking tokens).
+- [x] `is_error: true` with `subtype: success` is a failure.
+- [x] A stderr warning about an unknown effort level makes the call a failure of kind `other`.
+- [x] "You've hit your … limit · resets …" (session, weekly, per-model) → `usage_limit`; overload/5xx/network → `network`; anything else → `other`.
+- [x] Output that does not have the expected shape is a failure, not a guessed answer.
+- [x] `--dry-run` prints the Claude command line.
+- [x] Tests use fixtures recorded from real CLI output with faked `subprocess`.
