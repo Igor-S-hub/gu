@@ -8,7 +8,7 @@ from gu_pipeline import __main__ as cli
 from gu_pipeline import config, mirror, prompt, runner, termbase
 from gu_pipeline.corpus import Chapter
 from gu_pipeline.termbase import Termbase
-from test_run_loop import repo, fake, no_real_codex  # noqa: F401
+from test_run_loop import repo, fake, no_real_agent  # noqa: F401
 from test_termbase import answer_with_terms
 
 

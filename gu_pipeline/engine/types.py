@@ -61,6 +61,4 @@ class LimitReadError(Exception):
     pass
 
 
-# `read_limits` returns `Limits`, or None when the engine reports its limits as unknown (the gate treats that as not ok).
-# A malformed payload raises `LimitReadError`.
 BEFORE_CALL, WAITING = "before_call", "waiting"  # the modes of a limit read

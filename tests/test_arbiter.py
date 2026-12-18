@@ -39,7 +39,7 @@ def two_batches():
 
 
 @pytest.fixture(autouse=True)
-def no_real_codex(monkeypatch):
+def no_real_agent(monkeypatch):
     monkeypatch.setattr(engine, "read_limits", lambda eng, mode: engine.Limits(win(1), win(1)))
 
 

@@ -6,7 +6,7 @@ from gu_pipeline import config, notes, runner
 from gu_pipeline.config import Config, Step
 from gu_pipeline.corpus import Chapter
 
-from test_arbiter import answer, calls, chs, git, read, repo, tr, no_real_codex  # noqa: F401
+from test_arbiter import answer, calls, chs, git, read, repo, tr, no_real_agent  # noqa: F401
 from test_chronicler import read_flags
 
 LOG = "Проверил примечания."

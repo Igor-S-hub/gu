@@ -9,7 +9,7 @@ from gu_pipeline import engine
 FIX = Path(__file__).parent / "fixtures" / "claude"
 OK_STREAM = (FIX / "stream_ok.jsonl").read_text(encoding="utf-8")
 UNKNOWN_EFFORT_STDERR = (FIX / "stderr_unknown_effort.txt").read_text(encoding="utf-8")
-SID = "1c890983-b7d9-4ac4-9e04-1f2bf06da956"
+SID = "00000000-0000-0000-0000-00000000000s"
 
 
 def events(stream=OK_STREAM):

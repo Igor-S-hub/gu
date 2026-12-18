@@ -27,6 +27,8 @@ def build_invocation(step: str, role_file: Path, model: str, effort: str, messag
     return Invocation(step, model, effort, argv, message, engine, Path(role_file))
 
 
+# `read_limits` returns `Limits`, or None when the engine reports its limits as unknown (the gate treats that as not ok).
+# A malformed payload raises `LimitReadError`.
 def read_limits(engine: str, mode: str, timeout: float = 60) -> Limits | None:
     if mode not in (BEFORE_CALL, WAITING):
         raise ValueError(f"unknown limit read mode {mode!r}")

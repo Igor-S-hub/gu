@@ -1,4 +1,4 @@
-"""The single access point to agents. Private modules (`_codex`) are imported only here, by `core`."""
+"""The single access point to agents. Private modules are imported only by `core`."""
 from .core import DEFAULT_TIMEOUT, build_invocation, read_limits, run
 from .store import input_hash, load_answer, role_text, save_answer
 from .types import BEFORE_CALL, WAITING, Failure, Invocation, LimitReadError, Limits, Result, Tokens, Window
