@@ -12,7 +12,7 @@ def append_usage(path: Path, inv: Invocation, res: Result, extra: dict | None = 
     record = {
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         **(extra or {}),
-        "step": inv.step, "model": inv.model, "effort": inv.effort,
+        "step": inv.step, "engine": inv.engine, "model": inv.model, "effort": inv.effort,
         "input_tokens": res.tokens.input, "cached_input_tokens": res.tokens.cached,
         "output_tokens": res.tokens.output, "reasoning_output_tokens": res.tokens.reasoning,
         "duration_s": round(res.duration, 2), "exit_code": res.exit_code,

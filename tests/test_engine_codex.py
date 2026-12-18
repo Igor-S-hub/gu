@@ -101,6 +101,15 @@ def test_parse_rate_limits_rejects_unexpected_shape():
         _codex.parse_rate_limits({"id": 2, "result": {"rateLimits": {"primary": None}}})
 
 
+@pytest.mark.parametrize("bad", [{"usedPercent": "5", "resetsAt": 1}, {"usedPercent": True, "resetsAt": 1},
+                                 {"usedPercent": 5, "resetsAt": "x"}, {"usedPercent": 5, "resetsAt": None},
+                                 {"usedPercent": None, "resetsAt": 1}])
+def test_parse_rate_limits_rejects_wrongly_typed_fields(bad):
+    ok = {"usedPercent": 1, "resetsAt": 2}
+    with pytest.raises(engine.LimitReadError):
+        _codex.parse_rate_limits({"result": {"rateLimits": {"primary": bad, "secondary": ok}}})
+
+
 class FakeProc:
     def __init__(self, lines):
         self.stdin, self.stdout = io.StringIO(), iter(lines)

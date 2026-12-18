@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from gu_pipeline import __main__ as cli
-from gu_pipeline import config, mirror, prompt, runner, termbase
+from gu_pipeline import config, engine, mirror, prompt, runner, termbase
 from gu_pipeline.corpus import Chapter
 from gu_pipeline.termbase import Termbase
 from test_run_loop import repo, fake, no_real_agent  # noqa: F401
@@ -137,3 +137,9 @@ def test_core_command_prints_russian_veto_list(tmp_path, capsys):
               "--original", str(tmp_path / "original")])
     out = capsys.readouterr().out
     assert "春秋蝉" in out and "方源" not in out and "core.txt" in out
+
+
+def test_engine_names_are_exported_by_the_package_and_accepted_by_core():
+    assert set(engine.ENGINES) == {"codex", "claude"}
+    for name in engine.ENGINES:
+        engine.build_invocation("s", "role.md", "m", "low", "hi", engine=name)

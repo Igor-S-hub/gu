@@ -4,7 +4,8 @@ import tomllib
 from dataclasses import MISSING, dataclass, fields
 from pathlib import Path
 
-ENGINES = ("codex", "claude")
+from .engine import ENGINES
+
 STEP_NAMES = frozenset({"translator", "chronicler", "plot_shrink", "pravka", "arbiter", "retropravka",
                         "note_reviewer"})
 STEP_KEYS = ("engine", "model", "effort", "role_file")

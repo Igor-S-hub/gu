@@ -12,6 +12,7 @@ DEFAULT_TIMEOUT = 3600  # seconds; a hung call counts as a network failure
 
 # Dispatch by движок: the only place that knows the private modules.
 _MODULES = {"codex": _codex, "claude": _claude}
+ENGINES = tuple(_MODULES)
 
 
 def _module(engine: str):
