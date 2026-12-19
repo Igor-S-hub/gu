@@ -1,6 +1,6 @@
 # note_reviewer changes a termbase term in the text
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 ## Problem
@@ -11,9 +11,13 @@ Fixed by hand (now «непримиримое сердце»).
 
 ## Proposed solution
 
-- note_reviewer may edit only footnotes and the sentence carrying the footnote mark, and must not alter termbase variants.
-- Add a check that flags any termbase ru variant removed from a paragraph by note_reviewer.
+Implemented in `notes._apply`: a `phrase` verdict is rejected as a whole (delete/note too), with a `note_review` flag and a log line, exactly like the "phrase without an exact single match" case, when:
+
+- Sentence scope: `old` does not lie entirely inside the sentence carrying the mark `[^k]` in paragraph n. A sentence runs between `.`, `!`, `?`, `…` (marks after a terminator stay with their sentence; quotes are not boundaries). For `delete` the sentence is computed with the mark present and mapped to the paragraph without it. Always applies.
+- Variant preservation (paragraph level): a current termbase entry whose ru variant (lemma-matched) occurs in paragraph n before the replacement no longer occurs after it. Only when a termbase is loaded; footnote text and zh matching are not involved.
+
+Out of scope here (separate work): the note_reviewer prompt, the glossary, the objection channel.
 
 ## Acceptance
 
-Test: a note_reviewer edit that removes or changes a termbase ru variant in a paragraph is flagged (or rejected); edits outside footnotes and the marked sentence are rejected.
+Tests in `tests/test_notes.py`: the 0850 case is rejected with the text unchanged and a flag; a phrase outside the marked sentence is rejected; a phrase inside it that keeps every variant is applied; a delete-with-phrase spanning the mark place works; with no termbase the variant rule is off and the sentence rule is on.

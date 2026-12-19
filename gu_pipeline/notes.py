@@ -8,7 +8,7 @@ from . import arbiter, checks, common, engine, ledger, mechanics, mirror, prompt
 from .common import TERMBASE_FILE, HardStop, flag, out_path
 from .config import Config
 from .corpus import Chapter
-from .termbase import Termbase, TermbaseError
+from .termbase import CURRENT, Termbase, TermbaseError
 
 NOTES_DIR = "notes-review"
 _UPTO = re.compile(r"^Просмотрено до главы: (\d+)$", re.M)
@@ -108,6 +108,41 @@ def _replace_outside_marks(p: str, old: str, new: str) -> str:
     return "".join(x if _MARK.fullmatch(x) else x.replace(old, new) for x in parts)
 
 
+# The sentences of a paragraph as (start, end) offsets; marks that follow a terminator stay with their sentence,
+# quotes are not boundaries, so direct speech stays whole.
+_SENTENCE = re.compile(rf"[^{arbiter._END}]+(?:[{arbiter._END}]+(?:\[\^\d+\])*)?|[{arbiter._END}]+(?:\[\^\d+\])*")
+
+
+def _marked_sentences(p: str, k: int, drop_mark: bool) -> list[tuple[int, int]]:
+    """Offsets of the sentences carrying mark [^k]; in the paragraph with that mark removed when drop_mark."""
+    mark = f"[^{k}]"
+    out = []
+    for m in _SENTENCE.finditer(p):
+        if mark in m.group():
+            a, b = m.span()
+            if drop_mark:
+                a, b = (len(p[:x].replace(mark, "")) for x in (a, b))
+            out.append((a, b))
+    return out
+
+
+def _match_span(p: str, old: str) -> tuple[int, int]:
+    """Offsets of the single match of old outside the marks (the caller checked there is exactly one)."""
+    pos = 0
+    for part in re.split(r"(\[\^\d+\])", p):
+        if not _MARK.fullmatch(part) and old in part:
+            return pos + part.index(old), pos + part.index(old) + len(old)
+        pos += len(part)
+    raise ValueError(old)
+
+
+def _kept_variants(before: str, after: str, tb: Termbase) -> list[str]:
+    """The current termbase ru variants found in before and no longer found in after."""
+    b, a = (checks._lemma_seq(_MARK.sub(" ", x)) for x in (before, after))
+    seqs = [(e.ru, checks._lemma_seq(e.ru)) for e in tb.entries if e.status == CURRENT]
+    return [ru for ru, seq in seqs if checks._contains(b, seq) and not checks._contains(a, seq)]
+
+
 def _term_findings(ch: Chapter, body: list[str], tb: Termbase) -> set[tuple[str, str]]:
     parsed = mirror.ParsedChapter(ch.global_number, "", list(enumerate(body, 1)))
     return {(f.check, f.detail) for f in checks.soft(parsed, ch, tb, terms=True)
@@ -135,7 +170,20 @@ def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]], tb: Termbase 
                                   f"verdict not applied, phrase without an exact single match: {old} -> {new}"))
                 lines.append(where + "фраза не найдена точно, вердикт не применён, флаг")
                 continue
-            new_body[n - 1] = _replace_outside_marks(new_body[n - 1], old, new)
+            a, b = _match_span(new_body[n - 1], old)
+            if not any(x <= a and b <= y for x, y in _marked_sentences(body[n - 1], k, action == "delete")):
+                flags.append(flag("note_review", ch.global_number, n,
+                                  f"verdict not applied, phrase outside the sentence with the mark: {old} -> {new}"))
+                lines.append(where + "фраза вне предложения с меткой, вердикт не применён, флаг")
+                continue
+            replaced = _replace_outside_marks(new_body[n - 1], old, new)
+            lost = _kept_variants(new_body[n - 1], replaced, tb) if tb is not None else []
+            if lost:
+                flags.append(flag("note_review", ch.global_number, n,
+                                  f"verdict not applied, phrase drops a termbase variant {lost}: {old} -> {new}"))
+                lines.append(where + f"фраза убирает вариант из термбазы {lost}, вердикт не применён, флаг")
+                continue
+            new_body[n - 1] = replaced
             lines.append(where + f"фраза заменена: {old} -> {new}")
         body = new_body
         applied += 1

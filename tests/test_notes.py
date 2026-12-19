@@ -109,15 +109,15 @@ def test_delete_with_phrase_spans_the_mark_and_old_with_yo_matches(repo):
     assert "применено вердиктов: 1" in read(repo, "notes-review/0003.md")
 
 
-def test_a_phrase_that_drops_a_term_is_flagged():
+def test_a_phrase_that_drops_a_term_is_rejected_and_flagged():
     from gu_pipeline import termbase
     tb = termbase.Termbase([termbase.parse_line("春秋蝉 | Цикада | гу | | 1")])
     ch = chs()[0]
     text = "## Глава 1. Т\n\nЦикада летит[^1].\n\nАбзац 2.\n\n[^1]: Заметка\n"
     it = {"id": 1, "n": 1, "mark": 1}
     new, _, flags, applied = notes._apply(ch, text, [(it, ("delete", None, ("Цикада летит", "Жук летит")))], tb)
-    assert "Жук летит." in new and applied == 1
-    assert [f["check"] for f in flags] == ["term_missing"]
+    assert new is None and applied == 0  # the termbase variant rule rejects the verdict before term_missing can arise
+    assert [f["check"] for f in flags] == ["note_review"]
     _, _, flags, _ = notes._apply(ch, text, [(it, ("delete", None, None))], tb)
     assert flags == []  # no phrase, no new term finding
 
@@ -217,3 +217,53 @@ def test_apply_keeps_the_in_volume_number_in_the_heading():
     text = "## Глава 52. Заголовок\n\nОдин[^1].\n\n[^1]: Заметка\n"
     new, _, _, _ = notes._apply(ch, text, [({"id": 1, "n": 1, "mark": 1}, ("delete", None, None))], None)
     assert new.startswith("## Глава 52. Заголовок\n")
+
+
+def _apply_phrase(text, phrase, tb, action="note", note="Н"):
+    ch = chs()[0]
+    it = {"id": 1, "n": 1, "mark": 1}
+    return notes._apply(ch, text, [(it, (action, note, phrase))], tb)
+
+
+def _tb():
+    from gu_pipeline import termbase
+    return termbase.Termbase([termbase.parse_line("不甘之心 | сердце горечи | гу | | 1")])
+
+
+SENT = "## Глава 1. Т\n\nОно звалось сердцем горечи.[^1]\n\nИ снова сердце горечи.\n\n[^1]: Заметка\n"
+
+
+def test_a_phrase_that_drops_a_termbase_variant_rejects_the_whole_verdict():
+    new, lines, flags, applied = _apply_phrase(SENT, ("сердцем горечи", "сердцем несмирения"), _tb())
+    assert new is None and applied == 0
+    assert [f["check"] for f in flags] == ["note_review"] and "termbase variant" in flags[0]["excerpt"]
+    assert "вердикт не применён" in lines[0]
+    new, _, flags, applied = _apply_phrase(SENT, ("сердцем горечи", "сердцем несмирения"), _tb(), action="delete")
+    assert new is None and applied == 0 and len(flags) == 1
+
+
+def test_b_a_phrase_outside_the_marked_sentence_is_rejected():
+    text = "## Глава 1. Т\n\nПервое слово. Тут метка[^1]. Дальше текст.\n\nАбзац 2.\n\n[^1]: Заметка\n"
+    new, lines, flags, applied = _apply_phrase(text, ("Первое слово", "Иное слово"), None)
+    assert new is None and applied == 0 and [f["check"] for f in flags] == ["note_review"]
+    assert "sentence" in flags[0]["excerpt"] and "вердикт не применён" in lines[0]
+    new, _, _, _ = _apply_phrase(text, ("Дальше текст", "Иное"), None, action="delete")
+    assert new is None
+
+
+def test_c_a_phrase_inside_the_marked_sentence_that_keeps_the_variant_is_applied():
+    new, _, flags, applied = _apply_phrase(SENT, ("Оно звалось", "Это звалось"), _tb())
+    assert applied == 1 and "Это звалось сердцем горечи.[^1]" in new and flags == []
+
+
+def test_d_delete_with_a_phrase_spanning_the_mark_place_still_works():
+    text = "## Глава 1. Т\n\nОдин два[^1] три.\n\nАбзац 2.\n\n[^1]: Заметка\n"
+    new, _, flags, applied = _apply_phrase(text, ("два три", "четыре"), None, action="delete")
+    assert applied == 1 and "Один четыре." in new and "[^" not in new and flags == []
+
+
+def test_e_without_a_termbase_only_the_sentence_rule_applies():
+    new, _, flags, applied = _apply_phrase(SENT, ("сердцем горечи", "сердцем несмирения"), None)
+    assert applied == 1 and "сердцем несмирения.[^1]" in new and flags == []
+    new, _, flags, _ = _apply_phrase(SENT, ("И снова", "Опять"), None)
+    assert new is None and len(flags) == 1
