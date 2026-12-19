@@ -92,3 +92,23 @@ def test_term_missing_names_the_key_found_in_the_paragraph():
     ch = Chapter(1, 1, 1, "标题", ["蛊修。"], 10)
     p = mirror.ParsedChapter(1, "T", [(1, "Он был магом.")])
     assert [f.detail for f in checks.soft(p, ch, TB)] == ["[1] 蛊修 — мастер гу"]
+
+
+def test_obsolete_variant_held_by_another_current_entry_is_flagged_by_the_original():
+    tb = Termbase([Entry("甲甲", "Алмаз", "прочее", status="устаревший"), Entry("甲甲", "Панцирь", "прочее"),
+                   Entry("乙乙", "Алмаз", "прочее")])
+    assert soft(["甲甲。"], ["Блеснул Алмаз."], tb=tb) == [("term_obsolete", "[1]"), ("term_missing", "[1]")]
+    assert soft(["乙乙。"], ["Блеснул Алмаз."], tb=tb) == []
+    tb = Termbase([*tb.entries[:2], Entry("丙丙", "Алмаз", "прочее", aliases=("乙乙",))])
+    assert soft(["乙乙。"], ["Блеснул Алмаз."], tb=tb) == []
+
+
+def test_obsolete_hit_in_a_footnote_is_covered_by_any_current_entry():
+    tb = Termbase([Entry("甲甲", "Алмаз", "прочее", status="устаревший"), Entry("乙乙", "Алмазный трон", "прочее")])
+    assert not checks.obsolete_in("Он сел на Алмазный трон.", "Алмаз", tb)
+    assert checks.obsolete_in("Блеснул Алмаз.", "Алмаз", tb)
+
+
+def test_translation_paragraph_beyond_the_original_keeps_coverage_by_all_current_entries():
+    tb = Termbase([Entry("甲甲", "Алмаз", "прочее", status="устаревший"), Entry("乙乙", "Алмазный трон", "прочее")])
+    assert soft(["乙乙。"], ["Раз.", "Алмазный трон."], tb=tb) == []

@@ -189,6 +189,16 @@ def test_variant_change_obsoletes_old_and_fixes_only_sentences_with_the_term(rep
     assert git(repo, "status", "--porcelain", "-uno").strip() == ""
 
 
+def test_new_variant_from_the_arbiter_is_stored_without_yo(repo):
+    queued(repo)
+    change = CHANGE.replace(NEW, "Цикада Ёлки")
+    call, _ = calls(*two_batches(), change, "[1] Цикада Елки летит.", "[1] Цикада Елки здесь.")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    tb = termbase.Termbase.load(repo / "termbase.txt")
+    assert [(e.ru, e.status) for e in tb.entries] == [(OLD, "устаревший"), ("Цикада Елки", "действующий")]
+    assert "ё" not in (repo / "termbase.txt").read_text().lower()
+
+
 def test_leftover_old_variant_after_retropravka_becomes_a_flag(repo):
     queued(repo)
     call, _ = calls(*two_batches(), CHANGE, f"[1] {NEW} летит.", f"[1] {OLD} опять.")
@@ -529,7 +539,185 @@ def test_parse_note():
     d, _ = arbiter.parse_answer(cw_decision("1 | note | 甲乙 | Текст"), {1})
     assert [(x.kind, x.zh, x.ru) for x in d] == [("note", "甲乙", "Текст")]
 
-def test_change_to_a_ru_held_by_another_entry_ignores_case_and_yo():
-    t = termbase.Termbase([termbase.parse_line("甲 | Старое | гу"), termbase.parse_line("乙 | Ёлка Времени | гу")])
-    why = arbiter._reject(arbiter.Decision(1, "change", "甲", "елка времени"), t, set())
-    assert why and "уже занят" in why
+
+@pytest.mark.parametrize("variant", ["елка времени", "Ёлка, Времени!", "ёлка  «времени»"])
+def test_change_to_a_ru_held_by_another_entry_is_rejected_ignoring_case_yo_whitespace_and_punctuation(repo, variant):
+    (repo / "termbase.txt").write_text(TERM + "甲乙 | Ёлка Времени | гу | | 1\n")
+    queued(repo)
+    ans = f"<decisions>\n1 | change | 春秋蝉 | {variant}\n</decisions>\n<log>\nПопытка.\n</log>\n"
+    call, seen = calls(*two_batches(), ans)
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    assert read(repo, "termbase.txt") == TERM + "甲乙 | Ёлка Времени | гу | | 1\n"
+    assert len(seen) == 3 and "уже занят" in read(repo, "arbiter/0003.md")
+    [rec] = read_flags(repo)
+    assert (rec["check"], rec["chapter"]) == ("arbiter_rejected", 1) and "уже занят" in rec["excerpt"]
+
+
+def test_change_to_a_punctuation_only_ru_is_not_rejected_as_taken(repo):
+    text = TERM + "甲乙 | «» | гу | | 1\n"
+    tb, seen = run_change(repo, "...", text)
+    assert [(e.zh, e.ru, e.status) for e in tb.entries] == [
+        ("春秋蝉", OLD, "устаревший"), ("甲乙", "«»", "действующий"), ("春秋蝉", "...", "действующий")]
+    assert "уже занят" not in read(repo, "arbiter/0003.md") and not (repo / "flags.jsonl").exists()
+    assert [i.step for i in seen].count("retropravka") == 2
+
+
+def run_change(repo, ru, termbase_text=TERM):
+    """Run one арбитр change of 春秋蝉 to `ru`; the current variant is read from the termbase text."""
+    (repo / "termbase.txt").write_text(termbase_text)
+    cur = next(e.ru for e in termbase.Termbase.load(repo / "termbase.txt").entries
+               if e.zh == "春秋蝉" and e.status == termbase.CURRENT)
+    queued(repo)
+    ans = f"<decisions>\n1 | change | 春秋蝉 | {ru}\n</decisions>\n<log>\nПопытка.\n</log>\n"
+    t = {(1, 1): f"Видна {cur} летит.", (3, 1): f"Видна {cur} здесь."}
+    call, seen = calls(answer(chs()[:2], t), answer(chs()[2:], t), ans, f"[1] Видна {ru} летит.", f"[1] Видна {ru} здесь.")
+    runner.run(make_cfg(repo, period=3), chs(), repo, call=call)
+    return termbase.Termbase.load(repo / "termbase.txt"), seen
+
+
+def rejected(repo, seen, text, reason):
+    assert read(repo, "termbase.txt") == text
+    assert [i.step for i in seen] == ["translator", "translator", "arbiter"]
+    assert reason in read(repo, "arbiter/0003.md")
+    [rec] = read_flags(repo)
+    assert rec["check"] == "arbiter_rejected" and reason in rec["excerpt"]
+
+
+def test_case_only_change_is_accepted_and_goes_through_supersede(repo):
+    low = OLD.lower()
+    tb, seen = run_change(repo, OLD, f"春秋蝉 | {low} | гу | | 1\n")
+    assert [(e.ru, e.status) for e in tb.entries] == [(low, "устаревший"), (OLD, "действующий")]
+    assert [i.step for i in seen].count("retropravka") == 2
+    assert f"Видна {OLD} летит." in tr(repo, 1) and low not in tr(repo, 1) + tr(repo, 3)
+    assert f"изменено: 春秋蝉: {low} -> {OLD}" in read(repo, "arbiter/0003.md")
+    assert not (repo / "flags.jsonl").exists()
+
+
+@pytest.mark.parametrize("variant", ["Весенняя  Осенняя Цикада", " Весенняя Осенняя   Цикада "])
+def test_whitespace_only_change_is_rejected_as_the_same_variant(repo, variant):
+    tb, seen = run_change(repo, variant)
+    rejected(repo, seen, TERM, "неподходящий вариант")
+
+
+def test_change_back_to_an_obsolete_variant_of_the_same_zh_is_rejected(repo):
+    text = f"春秋蝉 | Первая версия | гу | | 1 | | устаревший\n春秋蝉 | Вторая версия | гу | | 1 | | устаревший\n春秋蝉 | {OLD} | гу | | 1\n"
+    tb, seen = run_change(repo, "Первая   версия ", text)
+    rejected(repo, seen, text, "уже заменён")
+
+
+def test_obsolete_line_with_extra_whitespace_still_blocks_the_return(repo):
+    text = f"春秋蝉 | Первая  версия | гу | | 1 | | устаревший\n春秋蝉 | {OLD} | гу | | 1\n"
+    tb, seen = run_change(repo, "Первая версия", text)
+    rejected(repo, seen, text, "уже заменён")
+
+
+def test_longer_revert_cycle_is_rejected(repo):
+    text = "春秋蝉 | A a | гу | | 1 | | устаревший\n春秋蝉 | B b | гу | | 1 | | устаревший\n春秋蝉 | C c | гу | | 1\n"
+    tb, seen = run_change(repo, "A a", text)
+    rejected(repo, seen, text, "уже заменён")
+
+
+def test_new_spelling_equal_to_an_obsolete_variant_only_under_ru_key_is_accepted(repo):
+    text = f"春秋蝉 | первая версия | гу | | 1 | | устаревший\n春秋蝉 | {OLD} | гу | | 1\n"
+    tb, _ = run_change(repo, "Первая Версия", text)
+    assert [(e.zh, e.ru, e.status) for e in tb.entries] == [
+        ("春秋蝉", "первая версия", "устаревший"), ("春秋蝉", OLD, "устаревший"), ("春秋蝉", "Первая Версия", "действующий")]
+
+
+def test_obsolete_variant_of_a_different_zh_does_not_block(repo):
+    text = f"甲乙 | Чужой | гу | | 1 | | устаревший\n春秋蝉 | {OLD} | гу | | 1\n"
+    tb, _ = run_change(repo, "Чужой", text)
+    assert [(e.zh, e.ru, e.status) for e in tb.entries] == [
+        ("甲乙", "Чужой", "устаревший"), ("春秋蝉", OLD, "устаревший"), ("春秋蝉", "Чужой", "действующий")]
+
+
+# --- ретроправка of a case-only change skips paragraphs whose casing is already right ---
+
+def run_retro(repo, old, new, texts, fixes=("", "")):
+    """Change 春秋蝉 from `old` to `new`; `texts` are the translated paragraphs of глава 1 (all hold the term),
+    глава 3 holds the term already in the new variant. `fixes` are the ретроправка answers.
+    Returns the ретроправка prompts."""
+    (repo / "termbase.txt").write_text(f"春秋蝉 | {old} | гу | | 1\n")
+    queued(repo)
+    ch = [Chapter(1, 1, 1, "t1", ["春秋蝉。"] * len(texts), 100), Chapter(1, 2, 2, "t2", ["丙。"], 100),
+          Chapter(1, 3, 3, "t3", ["春秋蝉。"], 100), Chapter(1, 4, 4, "t4", ["己。"], 100)]
+    t = {(1, i): s for i, s in enumerate(texts, 1)} | {(3, 1): f"Видна {new}."}
+    ans = f"<decisions>\n1 | change | 春秋蝉 | {new}\n</decisions>\n<log>\nПопытка.\n</log>\n"
+    call, seen = calls(answer(ch[:2], t), answer(ch[2:], t), ans, *fixes)
+    runner.run(make_cfg(repo, period=3), ch, repo, call=call)
+    assert [i.step for i in seen][:3] == ["translator", "translator", "arbiter"]
+    return [i.stdin for i in seen if i.step == "retropravka"]
+
+
+def test_case_only_change_sends_only_paragraphs_with_the_wrong_casing(repo):
+    [retro] = run_retro(repo, "цикада", "Цикада", ["Видна цикада.", "Видна Цикада.", "Тут цикада и там Цикада."])
+    assert "fix: [1], [3]\n</change>" in retro
+
+
+def test_case_only_change_calls_no_retropravka_when_no_paragraph_needs_it(repo):
+    assert run_retro(repo, "цикада", "Цикада", ["Видна Цикада.", "Тут Цикада."]) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Цикада летит.", "Он ушёл. Цикада тут.", "Что? Цикада тут.", "Ну… Цикада тут.", "— Цикада здесь.",
+    "– Цикада здесь.", "«Привет». Цикада тут.", "Стой! Цикада тут.", "«Стой!» Цикада тут.",
+    "Он сказал: “Стой!” Цикада тут.", "\"Стой!\" Цикада тут.", "— Ну, — сказал он. — Цикада тут.",
+    "«Да». — Цикада тут.", "т. е. Цикада тут."])
+def test_term_at_the_start_of_a_sentence_does_not_get_a_paragraph_sent(repo, text):
+    assert run_retro(repo, "Цикада", "цикада", [text]) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Пришла она — Цикада.", "Он прочёл «Книгу» Цикада.", "Ну, — сказал он — Цикада тут.", "Он ушёл, Цикада тут."])
+def test_term_after_a_mid_sentence_dash_or_quote_still_gets_the_paragraph_sent(repo, text):
+    [retro] = run_retro(repo, "Цикада", "цикада", [text])
+    assert "fix: [1]\n</change>" in retro
+
+
+def test_sentence_initial_occurrence_is_exempt_but_another_wrong_one_is_sent(repo):
+    [retro] = run_retro(repo, "Цикада", "цикада", ["Цикада летит.", "Видна Цикада.", "Цикада и Цикада."])
+    assert "fix: [2], [3]\n</change>" in retro
+
+
+def test_hyphenated_term_is_compared_part_by_part(repo):
+    [retro] = run_retro(repo, "Мотылек-нищий", "Мотылек-Нищий", ["Видна Мотылек-нищий.", "Видна Мотылек-Нищий."])
+    assert "fix: [1]\n</change>" in retro
+
+
+def test_multi_word_case_only_change_sends_only_the_paragraphs_with_wrong_casing(repo):
+    [retro] = run_retro(repo, "гу силы", "гу Силы", ["Видна гу силы.", "Видна гу Силы.", "Тут Гу силы."])
+    assert "fix: [1], [3]\n</change>" in retro
+
+
+def test_punctuation_only_change_sends_every_paragraph_with_the_term(repo):
+    retro = run_retro(repo, "гу «Сила»", "гу Сила", ["Видна гу «Сила».", "Видна гу Сила."])
+    assert "fix: [1], [2]\n</change>" in retro[0]
+
+
+def test_case_only_retropravka_fixes_the_wrong_paragraph_and_leaves_the_right_one_untouched(repo):
+    run_retro(repo, "цикада", "Цикада", ["Видна цикада.", "Видна Цикада."], fixes=("[1] Видна Цикада.", ""))
+    assert tr(repo, 1).strip().split("\n\n")[1:3] == ["Видна Цикада.", "Видна Цикада."]
+    assert "Видна цикада." not in tr(repo, 1)
+
+
+def test_word_form_only_change_sends_every_paragraph_with_the_term(repo):
+    retro = run_retro(repo, "гу Силы", "гу Сила", ["Видна гу Силы.", "Видна гу Сила."])
+    assert len(retro) == 2 and "fix: [1], [2]\n</change>" in retro[0]
+    assert '<chapter id="0003">' in retro[1]
+
+
+def test_change_differing_only_by_yo_is_rejected_as_the_same_variant(repo):
+    text = "春秋蝉 | Елка Времени | гу | | 1\n"
+    tb, seen = run_change(repo, "Ёлка Времени", text)
+    rejected(repo, seen, text, "неподходящий вариант")
+
+
+def test_return_to_an_obsolete_variant_is_rejected_ignoring_yo(repo):
+    text = f"春秋蝉 | Еж | гу | | 1 | | устаревший\n春秋蝉 | {OLD} | гу | | 1\n"
+    tb, seen = run_change(repo, "Ёж", text)
+    rejected(repo, seen, text, "уже заменён")
+
+
+def test_note_from_the_arbiter_is_stored_without_yo(repo):
+    run_cw(repo, "1 | note | 春秋蝉 | Лёгкий термин")
+    assert termbase.Termbase.load(repo / "termbase.txt").entries[0].note == "Легкий термин"

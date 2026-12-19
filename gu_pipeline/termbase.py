@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 TYPES = ("персонаж", "организация", "место", "гу", "приём", "ступень/понятие", "существо",
@@ -43,6 +43,16 @@ def parse_line(raw: str) -> Entry:
         raise TermbaseError(f"bad first chapter: {raw[:80]!r}")
     return Entry(zh, ru, typ, note, int(first) if first else None,
                  tuple(a.strip() for a in aliases.split(",") if a.strip()), status or CURRENT)
+
+
+# The термбаза holds no ё, like the translated text. Only ru and note are folded: zh and aliases are Chinese, and the
+# type is a fixed vocabulary word that keeps its ё («приём»).
+def fold_yo(s: str) -> str:
+    return s.replace("ё", "е").replace("Ё", "Е")
+
+
+def fold_entry(e: Entry) -> Entry:
+    return replace(e, ru=fold_yo(e.ru), note=fold_yo(e.note))
 
 
 # Shared parts that name only a category say nothing about a series.
@@ -240,8 +250,11 @@ def merge_aliases(tb: Termbase, aliases: list[tuple[str, str]], original: str) -
     return changed
 
 
+# The identity of a ru variant: ignores case, ё, whitespace runs, quotes and punctuation. The hyphen stays, because
+# the lemma tokenizer reads «мотылек-нищий» as one word and «мотылек нищий» as two.
 def ru_key(ru: str) -> str:
-    return ru.casefold().replace("ё", "е")
+    kept = "".join(ch if ch == "-" or ch.isalnum() else " " for ch in ru.casefold().replace("ё", "е"))
+    return " ".join(kept.split())
 
 
 def objection_problem(tb: Termbase, zh: str, ru: str) -> str | None:
@@ -276,7 +289,9 @@ def merge(tb: Termbase, candidates: list[Entry], common: Occurrences | None = No
     for c in candidates:
         if c.zh in tb.keys():
             continue
-        taken = next((e for e in tb.entries if ru_key(e.ru) == ru_key(c.ru)), None)
+        c = fold_entry(c)
+        key = ru_key(c.ru)  # a punctuation-only variant has an empty key, which identifies nothing
+        taken = next((e for e in tb.entries if key and ru_key(e.ru) == key), None)
         if taken:
             alias = any(k in c.zh or c.zh in k for k in (taken.zh, *taken.aliases))
             note = f"suspected alias of {taken.zh}" if alias else f"ru already used for {taken.zh}"
@@ -328,7 +343,7 @@ def supersede(tb: Termbase, zh: str, new_ru: str) -> tuple[Entry, Entry, Entry] 
     if old is None:
         return None
     before = Entry(**vars(old))
-    new = Entry(old.zh, new_ru, old.type, old.note, old.first, old.aliases, CURRENT)
+    new = replace(old, ru=fold_yo(new_ru), status=CURRENT)
     old.status = OBSOLETE
     tb.entries.append(new)
     return before, old, new
@@ -352,3 +367,35 @@ def replace_line(text: str, before: Entry, after: Entry) -> str:
 
 def rewrite_text(text: str, before: Entry, old: Entry, new: Entry) -> str:
     return replace_line(text, before, old) + new.line() + "\n"
+
+
+def _fold_line(ln: str) -> str:
+    f = ln.split("|")
+    return "|".join(fold_yo(x) if i in (1, 3) else x for i, x in enumerate(f))  # ru and note, as fold_entry
+
+
+def _is_entry(ln: str) -> bool:
+    return bool(ln.strip()) and not ln.lstrip().startswith("#")
+
+
+# Folds ё in the ru and note of every entry line, keeping comments, blank lines and order. The type field keeps its ё
+# on purpose («приём» is a fixed vocabulary word). Removes nothing.
+def fold_yo_text(text: str) -> str:
+    lines = [_fold_line(ln) if _is_entry(ln) else ln for ln in text.splitlines()]
+    return "\n".join(lines) + "\n" if lines else ""
+
+
+# One-off migration: folds ё (fold_yo_text), then drops the obsolete entries that became identical (ru_key) to the
+# current entry of the same zh. Returns the removed entries. Only this migration removes anything; seed-check just folds.
+def fold_yo_file(path: Path | str) -> list[Entry]:
+    path = Path(path)
+    original = path.read_text(encoding="utf-8")
+    lines = fold_yo_text(original).splitlines()
+    parsed = {n: parse_line(ln) for n, ln in enumerate(lines) if _is_entry(ln)}
+    current = {e.zh: ru_key(e.ru) for e in parsed.values() if e.status == CURRENT}
+    drop = {n for n, e in parsed.items() if e.status == OBSOLETE and current.get(e.zh) == ru_key(e.ru)}
+    kept = [ln for n, ln in enumerate(lines) if n not in drop]
+    text = "\n".join(kept) + "\n" if kept else ""
+    if text != original:
+        path.write_text(text, encoding="utf-8")
+    return [parsed[n] for n in sorted(drop)]
