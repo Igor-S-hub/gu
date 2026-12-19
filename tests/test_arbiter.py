@@ -513,11 +513,11 @@ def test_common_word_item_carries_early_excerpts_from_translated_chapters_before
     assert arbiter._item(1, (3, "objection", "春秋蝉 — X — y"), tb, chs(), repo)["early"] == []
 
 
-@pytest.mark.parametrize("note,expected", [("", "термин только когда: гу"), ("бессмертный гу", "термин только когда: гу; бессмертный гу")])
-def test_note_prepends_to_the_примечание_and_rewrites_nothing_else(repo, note, expected):
-    run_cw(repo, "1 | note | 春秋蝉 | термин только когда: гу", f"春秋蝉 | {OLD} | гу | {note} | 1\n")
-    assert termbase.Termbase.load(repo / "termbase.txt").entries[0].note == expected
-    assert "примечание добавлено" in read(repo, "arbiter/0003.md")
+@pytest.mark.parametrize("note", ["", "бессмертный гу"])
+def test_note_replaces_the_примечание_and_rewrites_nothing_else(repo, note):
+    run_cw(repo, "1 | note | 春秋蝉 | бессмертный гу; в обычном значении по смыслу", f"春秋蝉 | {OLD} | гу | {note} | 1\n")
+    assert termbase.Termbase.load(repo / "termbase.txt").entries[0].note == "бессмертный гу; в обычном значении по смыслу"
+    assert "примечание заменено" in read(repo, "arbiter/0003.md")
 
 
 def test_change_on_a_common_word_item_is_rejected_and_flagged(repo):

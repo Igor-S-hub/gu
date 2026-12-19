@@ -30,7 +30,7 @@ class ArbiterError(ValueError):
 class Decision:
     id: int
     kind: str  # "keep" | "change" | "local" (a keep with a paragraph instruction in `ru`, paragraph in `n`)
-    # | "note" (common_word items only: `ru` is the text put in front of the примечание)
+    # | "note" (common_word items only: `ru` is the whole new примечание, it replaces the current one)
     zh: str = ""
     ru: str = ""
     n: int = 0
@@ -458,12 +458,11 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
             if d and d.kind == "note":
                 before = next(e for e in tb.entries if e.zh == d.zh and e.status == termbase.CURRENT)
                 after = termbase.Entry(**vars(before))
-                note = termbase.fold_yo(d.ru)
-                after.note = f"{note}; {before.note}" if before.note else note
+                after.note = termbase.fold_yo(d.ru)
                 tb_text = termbase.replace_line(tb_text, before, after)
                 before.note = after.note
                 contents[TERMBASE_FILE] = tb_text
-                report.append(label + f"примечание добавлено: {d.zh}: {d.ru}")
+                report.append(label + f"примечание заменено: {d.zh}: {d.ru}")
                 continue
             if d is None or d.kind in ("keep", "local"):
                 report.append(label + ("оставлено" if d else "оставлено (решения нет, по умолчанию)"))
