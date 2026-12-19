@@ -44,8 +44,8 @@ def test_obsolete_variant_is_a_violation_even_without_key_in_original():
 
 
 def test_obsolete_variant_inside_a_current_term_is_not_a_violation():
-    tb = Termbase([Entry("道", "Дао", "прочее", status="устаревший"), Entry("道", "Путь", "прочее"),
-                   Entry("大道", "Великое Дао", "прочее")])
+    tb = Termbase([Entry("道", "Дао", "предмет", status="устаревший"), Entry("道", "Путь", "предмет"),
+                   Entry("大道", "Великое Дао", "предмет")])
     assert soft(["大道。"], ["Постиг Великое Дао."], tb=tb) == []
     assert soft(["大道。"], ["Постиг Великое Дао. Просто Дао."], tb=tb) == [("term_obsolete", "[1]")]
 
@@ -95,20 +95,20 @@ def test_term_missing_names_the_key_found_in_the_paragraph():
 
 
 def test_obsolete_variant_held_by_another_current_entry_is_flagged_by_the_original():
-    tb = Termbase([Entry("甲甲", "Алмаз", "прочее", status="устаревший"), Entry("甲甲", "Панцирь", "прочее"),
-                   Entry("乙乙", "Алмаз", "прочее")])
+    tb = Termbase([Entry("甲甲", "Алмаз", "предмет", status="устаревший"), Entry("甲甲", "Панцирь", "предмет"),
+                   Entry("乙乙", "Алмаз", "предмет")])
     assert soft(["甲甲。"], ["Блеснул Алмаз."], tb=tb) == [("term_obsolete", "[1]"), ("term_missing", "[1]")]
     assert soft(["乙乙。"], ["Блеснул Алмаз."], tb=tb) == []
-    tb = Termbase([*tb.entries[:2], Entry("丙丙", "Алмаз", "прочее", aliases=("乙乙",))])
+    tb = Termbase([*tb.entries[:2], Entry("丙丙", "Алмаз", "предмет", aliases=("乙乙",))])
     assert soft(["乙乙。"], ["Блеснул Алмаз."], tb=tb) == []
 
 
 def test_obsolete_hit_in_a_footnote_is_covered_by_any_current_entry():
-    tb = Termbase([Entry("甲甲", "Алмаз", "прочее", status="устаревший"), Entry("乙乙", "Алмазный трон", "прочее")])
+    tb = Termbase([Entry("甲甲", "Алмаз", "предмет", status="устаревший"), Entry("乙乙", "Алмазный трон", "предмет")])
     assert not checks.obsolete_in("Он сел на Алмазный трон.", "Алмаз", tb)
     assert checks.obsolete_in("Блеснул Алмаз.", "Алмаз", tb)
 
 
 def test_translation_paragraph_beyond_the_original_keeps_coverage_by_all_current_entries():
-    tb = Termbase([Entry("甲甲", "Алмаз", "прочее", status="устаревший"), Entry("乙乙", "Алмазный трон", "прочее")])
+    tb = Termbase([Entry("甲甲", "Алмаз", "предмет", status="устаревший"), Entry("乙乙", "Алмазный трон", "предмет")])
     assert soft(["乙乙。"], ["Раз.", "Алмазный трон."], tb=tb) == []
