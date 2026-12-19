@@ -301,25 +301,35 @@ def test_no_glossary_block_without_a_termbase_or_without_a_match():
     assert "<glossary>" not in prompt.note_reviewer("STYLE", [_item("他有不甘之心。")], tb)
 
 
-def test_parse_accepts_an_objection_line_beside_a_note():
-    v, _ = notes.parse_answer(verdicts("1 | note | Текст", "1 | objection | 春秋蝉 | Цикада | вариант искажает образ"), {1})
-    assert v == {1: ("note", "Текст", None, [("春秋蝉", "Цикада", "вариант искажает образ")])}
-    v, _ = notes.parse_answer(verdicts("1 | objection | 春秋蝉 | Цикада | почему", "1 | note | Т", "1 | phrase | а | б"), {1})
-    assert v[1] == ("note", "Т", ("а", "б"), [("春秋蝉", "Цикада", "почему")])
+def test_parse_accepts_an_objection_line_beside_a_note_without_a_phrase():
+    v, _, bad = notes.parse_answer(verdicts("1 | note | Текст", "1 | objection | 春秋蝉 | Цикада | вариант искажает образ"), {1})
+    assert v == {1: ("note", "Текст", None, [("春秋蝉", "Цикада", "вариант искажает образ")])} and bad == []
 
 
-@pytest.mark.parametrize("bad", [
+def test_parse_keeps_a_pipe_inside_the_rationale():
+    v, _, bad = notes.parse_answer(verdicts("1 | note | Т", "1 | objection | 春秋蝉 | Цикада | образ | неверен"), {1})
+    assert v[1][3] == [("春秋蝉", "Цикада", "образ | неверен")] and bad == []
+
+
+@pytest.mark.parametrize("lines", [
     ["1 | note | Т", "1 | objection | 春秋蝉 | Цикада"],                       # too few fields
     ["1 | note | Т", "1 | objection | 春秋蝉 | | почему"],                      # empty field
-    ["1 | note | Т", "1 | objection | 春秋蝉 | Цикада | почему | лишнее"],       # too many fields
+    ["1 | note | Т", "1 | objection | 春秋蝉 | Цикада — образ неверен"],       # dash form
     ["1 | keep", "1 | objection | 春秋蝉 | Цикада | почему"],                    # not beside a note
     ["1 | delete", "1 | objection | 春秋蝉 | Цикада | почему"],
     ["1 | objection | 春秋蝉 | Цикада | почему"],                               # alone
-    ["1 | note | Т", "1 | objection | 春秋蝉 | Цикада | а", "1 | objection | 春秋蝉 | Жук | б"],  # one zh twice
+    ["1 | note | Т", "1 | phrase | а | б", "1 | objection | 春秋蝉 | Цикада | почему"],  # beside a phrase
 ])
-def test_parse_rejects_malformed_or_misplaced_objection_lines(bad):
+def test_parse_flags_a_malformed_or_misplaced_objection_and_keeps_the_rest(lines):
+    v, _, bad = notes.parse_answer(verdicts(*lines), {1})
+    assert [i for i, _ in bad] == [1] and "objection" in bad[0][1]
+    assert all(x[3] == [] for x in v.values())
+    assert v.get(1, ("keep",))[0] == lines[0].split(" | ")[1] if len(lines) > 1 else 1 not in v
+
+
+def test_parse_rejects_a_second_objection_to_one_zh_for_an_id():
     with pytest.raises(notes.NotesError):
-        notes.parse_answer(verdicts(*bad), {1})
+        notes.parse_answer(verdicts("1 | note | Т", "1 | objection | 春秋蝉 | Цикада | а", "1 | objection | 春秋蝉 | Жук | б"), {1})
 
 
 def batches_terms():
@@ -361,3 +371,35 @@ def test_the_reviewer_message_carries_the_glossary_when_term_check_is_on(repo):
     runner.run(cfg_terms(repo), chs(), repo, call=call)
     [rev] = reviews(seen)
     assert "<glossary>\n春秋蝉 — " in rev.stdin
+
+
+def test_boundary_appends_to_an_existing_queue_on_its_own_line(repo):
+    (repo / "arbiter-queue.txt").write_text("0001 | collision | старая строка", encoding="utf-8")
+    git(repo, "add", "arbiter-queue.txt"); git(repo, "commit", "-qm", "queue")
+    call, _ = calls(*batches_terms(), verdicts("1 | note | Новая А", "1 | objection | 春秋蝉 | Цикада Весны | образ", "2 | keep", "3 | keep"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    lines = read(repo, "arbiter-queue.txt").splitlines()
+    assert lines == ["0001 | collision | старая строка", "0001 | objection | 春秋蝉 — Цикада Весны — образ"]
+
+
+def test_objection_without_a_termbase_is_flagged_and_not_queued(repo):
+    call, _ = calls(*batches_terms(), verdicts("1 | note | Новая А", "1 | objection | 春秋蝉 | Цикада Весны | образ", "2 | keep", "3 | keep"))
+    runner.run(cfg_for(repo), chs(), repo, call=call)
+    assert not (repo / "arbiter-queue.txt").exists()
+    [rec] = [r for r in read_flags(repo) if r["check"] == "bad_objection_line"]
+    assert "no termbase is loaded" in rec["excerpt"]
+
+
+def test_chapters_changed_counts_translation_files_only(repo, capsys):
+    call, _ = calls(*batches_terms(), verdicts("1 | keep", "2 | keep", "3 | note | Заметка В", "3 | objection | 春秋蝉 | Цикада Весны | образ"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    assert "arbiter-queue.txt" in git(repo, "show", "--name-only", "--format=").split()
+    assert "глав изменено 0" in capsys.readouterr().out
+
+
+def test_boundary_survives_a_malformed_objection_line(repo):
+    call, _ = calls(*batches_terms(), verdicts("1 | note | Новая А", "1 | objection | 春秋蝉 | Цикада — образ", "2 | keep", "3 | keep"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    assert not (repo / "arbiter-queue.txt").exists()
+    assert any(r["check"] == "bad_objection_line" for r in read_flags(repo))
+    assert "[^1]: Новая А" in "".join(p.read_text(encoding="utf-8") for p in (repo / "translation/ru").rglob("*.md"))

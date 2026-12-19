@@ -48,14 +48,16 @@ _ANSWER = re.compile(r"\A\s*<verdicts>\n(.*?)</verdicts>\s*<log>\n(.*?)</log>\s*
 
 # A verdict is (action, note text or None, (old, new) or None, [(zh, ru, why), ...]). The phrase pair comes only with
 # a delete or a note, when the change touches the phrase itself (gu-translation/08). An objection to the termbase
-# comes only with a note, at most one per zh.
-def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str]:
+# comes only with a note that has no phrase, at most one per zh. A malformed or misplaced objection line does not
+# spoil the answer: it comes back in the third item as (id, message), for a bad_objection_line flag.
+def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str, list[tuple[int, str]]]:
     m = _ANSWER.match(text or "")
     if not m or not m.group(2).strip():
         raise NotesError("answer is not in <verdicts>/<log> form or the log is empty")
     actions: dict[int, tuple] = {}
     phrases: dict[int, tuple[str, str]] = {}
-    objections: dict[int, list[tuple[str, str, str]]] = {}
+    objections: list[tuple[int, str, tuple[str, str, str] | None]] = []
+    bad: list[tuple[int, str]] = []
     for ln in m.group(1).splitlines():
         if not ln.strip():
             continue
@@ -63,15 +65,14 @@ def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str
         if not f[0].isdigit() or int(f[0]) not in ids:
             raise NotesError(f"bad id in {ln[:60]!r}")
         i = int(f[0])
+        if f[1:2] == ["objection"]:
+            g = [x.strip() for x in ln.split("|", 4)]
+            objections.append((i, ln.strip(), (g[2], g[3], g[4]) if len(g) == 5 and all(g[2:]) else None))
+            continue
         if len(f) == 4 and f[1] == "phrase" and f[2] and f[3] and f[2] != f[3]:
             if i in phrases:
                 raise NotesError(f"second phrase for id {i}")
             phrases[i] = (f[2], f[3])
-            continue
-        if len(f) == 5 and f[1] == "objection" and all(f[2:]):
-            if any(o[0] == f[2] for o in objections.get(i, [])):
-                raise NotesError(f"second objection to {f[2]} for id {i}")
-            objections.setdefault(i, []).append((f[2], f[3], f[4]))
             continue
         if i in actions:
             raise NotesError(f"second verdict for id {i}")
@@ -84,10 +85,18 @@ def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str
     for i in phrases:
         if actions.get(i, ("keep",))[0] == "keep":
             raise NotesError(f"phrase for id {i} without delete or note")
-    for i in objections:
-        if actions.get(i, ("keep",))[0] != "note":
-            raise NotesError(f"objection for id {i} without note")
-    return {i: (*a, phrases.get(i), objections.get(i, [])) for i, a in actions.items()}, m.group(2).strip()
+    queued: dict[int, list[tuple[str, str, str]]] = {}
+    for i, ln, o in objections:
+        if o is None:
+            bad.append((i, f"malformed objection line, expected id | objection | zh | ru | rationale: {ln[:120]}"))
+        elif actions.get(i, ("keep",))[0] != "note" or i in phrases:
+            bad.append((i, f"objection only beside a note without a phrase: {ln[:120]}"))
+        elif any(q[0] == o[0] for q in queued.get(i, [])):
+            raise NotesError(f"second objection to {o[0]} for id {i}")
+        else:
+            queued.setdefault(i, []).append(o)
+    return ({i: (*a, phrases.get(i), queued.get(i, [])) for i, a in actions.items()},
+            m.group(2).strip(), bad)
 
 
 def collect(chapters: list[Chapter], root: Path, seen: set[tuple[int, str]], upto: int) -> list[dict]:
@@ -232,10 +241,11 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
                  style: str) -> None:
     items = collect(chapters, root, reviewed(root, boundary), done_upto)
     verdicts: dict[int, tuple] = {}
+    bad_lines: list[tuple[int, str]] = []
     log, sid = "новых примечаний нет, вызова рецензента не было", None
     tb = _load_termbase(root) if cfg.term_check else None
     if items:
-        verdicts, log, sid = _ask(cfg, root, prompt.note_reviewer(style, items, tb), {it["id"] for it in items},
+        verdicts, log, bad_lines, sid = _ask(cfg, root, prompt.note_reviewer(style, items, tb), {it["id"] for it in items},
                                   step_call, boundary)
     contents: dict[str, str] = {}
     flags: list[dict] = []
@@ -255,6 +265,11 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
         if new is not None:
             contents[str(path.relative_to(root))] = new
     queue: list[str] = []
+    by_item = {it["id"]: it for it in items}
+    for i, why in bad_lines:
+        it = by_item[i]
+        flags.append(flag("bad_objection_line", it["chapter"], it["n"], why))
+        lines.append(f"- №{i}: возражение к термбазе отклонено ({why})")
     for it in items:
         for zh, ru, why in verdicts.get(it["id"], ("keep", None, None, []))[3]:
             problem = termbase.objection_problem(tb, zh, ru) if tb is not None else "no termbase is loaded"
