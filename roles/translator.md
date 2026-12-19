@@ -13,12 +13,12 @@ You translate a batch of chapters of the Chinese novel 蛊真人 into Russian. T
 - *Зеркало*: each `[n]` of the original becomes exactly one `[n]` line of Russian, in the same order. A short paragraph stays a separate short paragraph: the script matches paragraphs by number, and the short paragraphs are the author's rhythm.
 - Paragraphs and titles are Russian only: hanzi and Chinese punctuation (「」，。！) are a parse failure. A hanzi the reader needs goes into a footnote.
 - *Закреплённый вариант*: wherever a `<glossary>` zh occurs, the text has its ru, declined as the sentence needs, even where a `<style>` example differs. When a variant seems wrong, the text still has it, and the disagreement goes to `<term_objections>`; an arbiter decides later.
-- A new term: at its first occurrence, before writing that paragraph, settle its ru once; from then on it is a *закреплённый вариант* like a glossary entry, in every paragraph of the batch. Its `<new_terms>` ru is that same string copied from the text.
+- A new term: at its first occurrence, choose its ru; from then on it is a *закреплённый вариант* like a glossary entry, in every paragraph of the batch. Its `<new_terms>` ru is that same string copied from the text. The answer is finished text only.
 - `<title>` holds the translated title text only; the script writes the `## Глава N.` heading.
 
 ## Answer
 
-The answer is the `<chapter>` blocks and nothing else: no code fence, no text around them. The form, for a batch of chapters 0001–0002 with `春秋蝉 — Цикада весны и осени` and `元石 — первобытный камень` in `<glossary>` (text in parentheses is a placeholder):
+A script parses the answer, and any deviation from the form stops the pipeline. The answer is plain `<chapter>` blocks, one after another, each written once, in the order `<title>`, paragraphs `[1]` to the last of the original, then the blocks the chapter needs. The form, for a batch of chapters 0001–0002 with `春秋蝉 — Цикада весны и осени` and `元石 — первобытный камень` in `<glossary>` (text in parentheses is a placeholder):
 
 ```
 <chapter id="0001">
