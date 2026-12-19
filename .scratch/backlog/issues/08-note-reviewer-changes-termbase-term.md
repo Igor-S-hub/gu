@@ -27,3 +27,11 @@ Implemented in `notes._apply`: a `phrase` verdict is rejected as a whole (delete
 - Variant preservation (paragraph level): a current termbase ru variant (lemma-matched) occurs fewer times in paragraph n after the replacement than before, so losing one of several occurrences is caught. Only when a termbase is loaded.
 
 The note_reviewer prompt, the glossary and the objection channel are separate work, tracked in a later issue.
+
+## Follow-up
+
+The prompt side of this issue, decided with the user:
+
+- note_reviewer gets a `<glossary>` block per note: the termbase entries whose zh or alias occurs in the `<original>` paragraph n (same builder as `pravka`, no volume core). No block when `term_check` is off. Every ru in it is a *закреплённый вариант*.
+- New verdict line `id | objection | zh | proposed ru | rationale`, only beside a `note` of its id, at most one per zh. `run_boundary` validates it with `termbase.objection_problem` and appends accepted ones to `arbiter-queue.txt` in the translator's format (committed with the boundary report); an invalid one becomes a `bad_objection_line` flag. Implemented in code and tests.
+- Still open: `roles/note_reviewer.md` (describe `<glossary>`, the branch "a закреплённый вариант itself misreads the zh: `note` only plus `objection`", phrase kept inside the marked sentence with the variants as written, the objection line in the answer form and the done criterion). The text is written together with the user.

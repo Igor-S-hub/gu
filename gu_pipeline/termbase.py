@@ -324,6 +324,11 @@ def queue_line(chapter: int, kind: str, text: str) -> str:
     return SEP.join([f"{chapter:04d}", kind, text.replace("|", "/")])
 
 
+def append_queue(old: str, lines: list[str]) -> str:
+    """The queue file text with lines appended."""
+    return (old if not old or old.endswith("\n") else old + "\n") + "\n".join(lines) + "\n"
+
+
 def read_queue(path: Path | str) -> list[tuple[int, str, str]]:
     path = Path(path)
     if not path.exists():

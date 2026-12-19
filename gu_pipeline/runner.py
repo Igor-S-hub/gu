@@ -467,7 +467,7 @@ def _plan_terms(batch: list[Chapter], parsed: list[mirror.ParsedChapter], terms:
     if queue:
         qpath = root / QUEUE_FILE
         old = qpath.read_text(encoding="utf-8") if qpath.exists() else ""
-        files[QUEUE_FILE] = (old if not old or old.endswith("\n") else old + "\n") + "\n".join(queue) + "\n"
+        files[QUEUE_FILE] = termbase.append_queue(old, queue)
     return files, flags
 
 

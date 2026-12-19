@@ -5,9 +5,10 @@ import re
 from pathlib import Path
 
 from . import arbiter, checks, common, engine, ledger, mechanics, mirror, prompt
-from .common import TERMBASE_FILE, HardStop, flag, out_path
+from .common import OUT_DIR, QUEUE_FILE, TERMBASE_FILE, HardStop, flag, out_path
 from .config import Config
 from .corpus import Chapter
+from . import termbase
 from .termbase import CURRENT, Termbase, TermbaseError
 
 NOTES_DIR = "notes-review"
@@ -45,14 +46,16 @@ def reviewed(root: Path, boundary: int) -> set[tuple[int, str]]:
 _ANSWER = re.compile(r"\A\s*<verdicts>\n(.*?)</verdicts>\s*<log>\n(.*?)</log>\s*\Z", re.S)
 
 
-# A verdict is (action, note text or None, (old, new) or None). The phrase pair comes only with a delete or a note,
-# when the change touches the phrase itself (gu-translation/08).
+# A verdict is (action, note text or None, (old, new) or None, [(zh, ru, why), ...]). The phrase pair comes only with
+# a delete or a note, when the change touches the phrase itself (gu-translation/08). An objection to the termbase
+# comes only with a note, at most one per zh.
 def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str]:
     m = _ANSWER.match(text or "")
     if not m or not m.group(2).strip():
         raise NotesError("answer is not in <verdicts>/<log> form or the log is empty")
     actions: dict[int, tuple] = {}
     phrases: dict[int, tuple[str, str]] = {}
+    objections: dict[int, list[tuple[str, str, str]]] = {}
     for ln in m.group(1).splitlines():
         if not ln.strip():
             continue
@@ -65,6 +68,11 @@ def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str
                 raise NotesError(f"second phrase for id {i}")
             phrases[i] = (f[2], f[3])
             continue
+        if len(f) == 5 and f[1] == "objection" and all(f[2:]):
+            if any(o[0] == f[2] for o in objections.get(i, [])):
+                raise NotesError(f"second objection to {f[2]} for id {i}")
+            objections.setdefault(i, []).append((f[2], f[3], f[4]))
+            continue
         if i in actions:
             raise NotesError(f"second verdict for id {i}")
         if f[1:] in (["keep"], ["delete"]):
@@ -76,7 +84,10 @@ def parse_answer(text: str | None, ids: set[int]) -> tuple[dict[int, tuple], str
     for i in phrases:
         if actions.get(i, ("keep",))[0] == "keep":
             raise NotesError(f"phrase for id {i} without delete or note")
-    return {i: (*a, phrases.get(i)) for i, a in actions.items()}, m.group(2).strip()
+    for i in objections:
+        if actions.get(i, ("keep",))[0] != "note":
+            raise NotesError(f"objection for id {i} without note")
+    return {i: (*a, phrases.get(i), objections.get(i, [])) for i, a in actions.items()}, m.group(2).strip()
 
 
 def collect(chapters: list[Chapter], root: Path, seen: set[tuple[int, str]], upto: int) -> list[dict]:
@@ -158,7 +169,7 @@ def _apply(ch: Chapter, text: str, todo: list[tuple[dict, tuple]], tb: Termbase 
     lines: list[str] = []
     flags: list[dict] = []
     applied = 0
-    for it, (action, note, phrase) in todo:
+    for it, (action, note, phrase, *_) in todo:
         n, k = it["n"], it["mark"]
         where = f"- №{it['id']} (глава {ch.global_number:04d}, [{n}]): "
         new_body = [re.sub(rf"\[\^{k}\]", "", p) for p in body] if action == "delete" else list(body)
@@ -222,14 +233,14 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
     items = collect(chapters, root, reviewed(root, boundary), done_upto)
     verdicts: dict[int, tuple] = {}
     log, sid = "новых примечаний нет, вызова рецензента не было", None
+    tb = _load_termbase(root) if cfg.term_check else None
     if items:
-        verdicts, log, sid = _ask(cfg, root, prompt.note_reviewer(style, items), {it["id"] for it in items},
+        verdicts, log, sid = _ask(cfg, root, prompt.note_reviewer(style, items, tb), {it["id"] for it in items},
                                   step_call, boundary)
     contents: dict[str, str] = {}
     flags: list[dict] = []
     lines: list[str] = []
     by_id = {c.global_number: c for c in chapters}
-    tb = _load_termbase(root) if cfg.term_check else None
     applied = 0
     for gid in sorted({it["chapter"] for it in items}):
         todo = [(it, verdicts[it["id"]]) for it in items
@@ -243,6 +254,19 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
         flags += fl
         if new is not None:
             contents[str(path.relative_to(root))] = new
+    queue: list[str] = []
+    for it in items:
+        for zh, ru, why in verdicts.get(it["id"], ("keep", None, None, []))[3]:
+            problem = termbase.objection_problem(tb, zh, ru) if tb is not None else "no termbase is loaded"
+            if problem:
+                flags.append(flag("bad_objection_line", it["chapter"], it["n"], f"{problem}: {zh} — {ru} — {why}"))
+                lines.append(f"- №{it['id']}: возражение к термбазе отклонено ({problem}): {zh} — {ru}")
+            else:
+                queue.append(termbase.queue_line(it["chapter"], "objection", f"{zh} — {ru} — {why}"))
+                lines.append(f"- №{it['id']}: возражение к термбазе отправлено арбитру: {zh} — {ru} — {why}")
+    if queue:
+        qpath = root / QUEUE_FILE
+        contents[QUEUE_FILE] = termbase.append_queue(qpath.read_text(encoding="utf-8") if qpath.exists() else "", queue)
     seen = [(it["chapter"], it["text"]) for it in items]
     seen += [(it["chapter"], mechanics._yo(verdicts[it["id"]][1])) for it in items
              if verdicts.get(it["id"], ("",))[0] == "note"]
@@ -252,7 +276,7 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
               "## Журнал рецензента", "", log, ""]
     report += common.flags_report(flags)
     contents[report_path(boundary)] = "\n".join(report)
-    changed = len(contents) - 1
+    changed = len([f for f in contents if f.startswith(OUT_DIR + "/")])
     common.commit_files(root, contents, f"note_reviewer: boundary {boundary:04d}, {len(items)} notes, "
                         f"{changed} chapters changed", sid)
     print(f"Рецензент примечаний {boundary:04d}: примечаний {len(items)}, глав изменено {changed}, флагов {len(flags)}")

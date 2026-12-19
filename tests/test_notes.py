@@ -177,7 +177,7 @@ def test_parse_rejects_bad_id_duplicates_and_bad_phrase():
         notes.parse_answer(verdicts("1 | delete", "1 | phrase | a | b", "1 | phrase | c | d"), {1})
     with pytest.raises(notes.NotesError):
         notes.parse_answer(verdicts("1 | note | [^2]: текст"), {1})
-    assert notes.parse_answer(verdicts("1 | phrase | a | b", "1 | delete"), {1})[0] == {1: ("delete", None, ("a", "b"))}
+    assert notes.parse_answer(verdicts("1 | phrase | a | b", "1 | delete"), {1})[0] == {1: ("delete", None, ("a", "b"), [])}
 
 
 def test_note_added_later_to_an_already_reviewed_chapter_is_sent(repo):
@@ -277,3 +277,87 @@ def test_f_a_phrase_that_loses_one_of_two_occurrences_of_a_variant_is_rejected()
     assert new is None and applied == 0 and "termbase variant" in flags[0]["excerpt"]
     new, _, flags, applied = _apply_phrase(text, ("сердцем горечи", "сердца горечи"), _tb())
     assert applied == 1 and flags == []
+
+
+# The glossary and the objection channel (gu-translation/08 follow-up).
+def _item(original, **kw):
+    return {"id": 1, "chapter": 1, "n": 1, "mark": 1, "original": original, "translation": "Пер[^1].", "text": "Н", **kw}
+
+
+def test_glossary_block_holds_the_termbase_entries_of_paragraph_n_only():
+    from gu_pipeline import prompt, termbase
+    tb = termbase.Termbase([termbase.parse_line("不甘之心 | сердце горечи | гу | | 1"),
+                            termbase.parse_line("春秋蝉 | Цикада | гу | | 1")])
+    msg = prompt.note_reviewer("STYLE", [_item("他有不甘之心。")], tb)
+    assert "<glossary>\n不甘之心 — сердце горечи\n</glossary>" in msg
+    assert "春秋蝉" not in msg
+    assert msg.index("<glossary>") < msg.index("<original>")
+
+
+def test_no_glossary_block_without_a_termbase_or_without_a_match():
+    from gu_pipeline import prompt, termbase
+    assert "<glossary>" not in prompt.note_reviewer("STYLE", [_item("他有不甘之心。")])
+    tb = termbase.Termbase([termbase.parse_line("春秋蝉 | Цикада | гу | | 1")])
+    assert "<glossary>" not in prompt.note_reviewer("STYLE", [_item("他有不甘之心。")], tb)
+
+
+def test_parse_accepts_an_objection_line_beside_a_note():
+    v, _ = notes.parse_answer(verdicts("1 | note | Текст", "1 | objection | 春秋蝉 | Цикада | вариант искажает образ"), {1})
+    assert v == {1: ("note", "Текст", None, [("春秋蝉", "Цикада", "вариант искажает образ")])}
+    v, _ = notes.parse_answer(verdicts("1 | objection | 春秋蝉 | Цикада | почему", "1 | note | Т", "1 | phrase | а | б"), {1})
+    assert v[1] == ("note", "Т", ("а", "б"), [("春秋蝉", "Цикада", "почему")])
+
+
+@pytest.mark.parametrize("bad", [
+    ["1 | note | Т", "1 | objection | 春秋蝉 | Цикада"],                       # too few fields
+    ["1 | note | Т", "1 | objection | 春秋蝉 | | почему"],                      # empty field
+    ["1 | note | Т", "1 | objection | 春秋蝉 | Цикада | почему | лишнее"],       # too many fields
+    ["1 | keep", "1 | objection | 春秋蝉 | Цикада | почему"],                    # not beside a note
+    ["1 | delete", "1 | objection | 春秋蝉 | Цикада | почему"],
+    ["1 | objection | 春秋蝉 | Цикада | почему"],                               # alone
+    ["1 | note | Т", "1 | objection | 春秋蝉 | Цикада | а", "1 | objection | 春秋蝉 | Жук | б"],  # one zh twice
+])
+def test_parse_rejects_malformed_or_misplaced_objection_lines(bad):
+    with pytest.raises(notes.NotesError):
+        notes.parse_answer(verdicts(*bad), {1})
+
+
+def batches_terms():
+    from test_arbiter import OLD
+    texts = {**TEXTS, (1, 1): f"{OLD}[^1].", (3, 1): f"{OLD}[^1]."}
+    return [with_notes(answer(chs()[:2], texts), {1: ["[^1]: Заметка А", "[^2]: Заметка Б"]}),
+            with_notes(answer(chs()[2:], texts), {3: ["[^1]: Заметка В"]})]
+
+
+def cfg_terms(root):
+    import dataclasses
+    return dataclasses.replace(cfg_for(root), term_check=True)
+
+
+def test_boundary_queues_a_valid_objection_in_the_translators_format_and_flags_an_invalid_one(repo):
+    call, seen = calls(*batches_terms(), verdicts("1 | note | Новая А", "1 | objection | 春秋蝉 | Цикада Весны | образ искажён",
+                                            "2 | note | Новая Б", "2 | objection | 无此词 | Что-то | нет такого"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    assert read(repo, "arbiter-queue.txt") == "0001 | objection | 春秋蝉 — Цикада Весны — образ искажён\n"
+    assert "arbiter-queue.txt" in git(repo, "show", "--name-only", "--format=").split()
+    assert git(repo, "status", "--porcelain", "-uno").strip() == ""
+    [rec] = [r for r in read_flags(repo) if r["check"] == "bad_objection_line"]
+    assert "无此词" in rec["excerpt"]
+    rep = read(repo, "notes-review/0003.md")
+    assert "春秋蝉 — Цикада Весны — образ искажён" in rep
+
+
+def test_objection_to_the_same_ru_is_flagged_not_queued(repo):
+    from test_arbiter import OLD
+    call, _ = calls(*batches_terms(), verdicts("1 | note | Новая А", f"1 | objection | 春秋蝉 | {OLD} | почему",
+                                         "2 | keep", "3 | keep"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    assert not (repo / "arbiter-queue.txt").exists()
+    assert any(r["check"] == "bad_objection_line" for r in read_flags(repo))
+
+
+def test_the_reviewer_message_carries_the_glossary_when_term_check_is_on(repo):
+    call, seen = calls(*batches_terms(), verdicts("1 | keep", "2 | keep", "3 | keep"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    [rev] = reviews(seen)
+    assert "<glossary>\n春秋蝉 — " in rev.stdin
