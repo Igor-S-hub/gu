@@ -1,5 +1,5 @@
 batch_hanzi = 12000
-limit = 50  # percent of the 5-hour window at which the run waits for its reset
+limit = 70  # percent of the 5-hour window at which the run waits for its reset
 limit_week = 70  # percent of the weekly window at which the run waits for its reset
 plot_limit_tokens = 3500  # карточка plot limit (estimated tokens)
 arbiter_period = 50  # the арбитр runs at the first пачка boundary reaching each multiple of this глава number
