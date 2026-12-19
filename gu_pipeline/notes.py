@@ -109,7 +109,8 @@ def _replace_outside_marks(p: str, old: str, new: str) -> str:
 
 
 # The sentences of a paragraph as (start, end) offsets; marks that follow a terminator stay with their sentence,
-# quotes are not boundaries, so direct speech stays whole.
+# quotes are not boundaries, so direct speech stays whole. Not arbiter._sentences: that returns strings only and
+# needs whitespace after a terminator; here offsets are needed and every terminator splits.
 _SENTENCE = re.compile(rf"[^{arbiter._END}]+(?:[{arbiter._END}]+(?:\[\^\d+\])*)?|[{arbiter._END}]+(?:\[\^\d+\])*")
 
 
@@ -137,10 +138,10 @@ def _match_span(p: str, old: str) -> tuple[int, int]:
 
 
 def _kept_variants(before: str, after: str, tb: Termbase) -> list[str]:
-    """The current termbase ru variants found in before and no longer found in after."""
+    """The current termbase ru variants that occur fewer times in after than in before."""
     b, a = (checks._lemma_seq(_MARK.sub(" ", x)) for x in (before, after))
     seqs = [(e.ru, checks._lemma_seq(e.ru)) for e in tb.entries if e.status == CURRENT]
-    return [ru for ru, seq in seqs if checks._contains(b, seq) and not checks._contains(a, seq)]
+    return [ru for ru, seq in seqs if len(checks._spans(a, seq)) < len(checks._spans(b, seq))]
 
 
 def _term_findings(ch: Chapter, body: list[str], tb: Termbase) -> set[tuple[str, str]]:

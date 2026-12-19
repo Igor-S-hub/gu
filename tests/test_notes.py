@@ -265,5 +265,15 @@ def test_d_delete_with_a_phrase_spanning_the_mark_place_still_works():
 def test_e_without_a_termbase_only_the_sentence_rule_applies():
     new, _, flags, applied = _apply_phrase(SENT, ("сердцем горечи", "сердцем несмирения"), None)
     assert applied == 1 and "сердцем несмирения.[^1]" in new and flags == []
-    new, _, flags, _ = _apply_phrase(SENT, ("И снова", "Опять"), None)
-    assert new is None and len(flags) == 1
+    text = "## Глава 1. Т\n\nПервое слово. Тут метка[^1].\n\nАбзац 2.\n\n[^1]: Заметка\n"
+    new, _, flags, applied = _apply_phrase(text, ("Первое слово", "Иное слово"), None)
+    assert new is None and applied == 0 and len(flags) == 1
+    assert "phrase outside the sentence with the mark" in flags[0]["excerpt"]
+
+
+def test_f_a_phrase_that_loses_one_of_two_occurrences_of_a_variant_is_rejected():
+    text = "## Глава 1. Т\n\nСердце горечи. Оно звалось сердцем горечи.[^1]\n\nАбзац 2.\n\n[^1]: Заметка\n"
+    new, _, flags, applied = _apply_phrase(text, ("сердцем горечи", "сердцем несмирения"), _tb())
+    assert new is None and applied == 0 and "termbase variant" in flags[0]["excerpt"]
+    new, _, flags, applied = _apply_phrase(text, ("сердцем горечи", "сердца горечи"), _tb())
+    assert applied == 1 and flags == []
