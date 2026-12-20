@@ -4,7 +4,7 @@ from bisect import bisect_right
 from pathlib import Path
 
 from .corpus import Chapter
-from .termbase import CURRENT, Termbase, TermbaseError, parse_line
+from .termbase import CURRENT, Termbase, TermbaseError, fold_yo_text, parse_line, ru_key
 
 ACCEPT, ALIAS, REJECT = "accept", "alias:", "reject:"
 
@@ -71,6 +71,10 @@ def check(candidates: Path | str, decisions: Path | str, termbase: Path | str,
     cands = [ln.split("\t", 1)[0] for ln in read_candidates(candidates)]
     decided, errors = read_decisions(decisions)
     errors += [f"{c} is decided but is not a candidate" for c in decided if c not in set(cands)]
+    if Path(termbase).exists():
+        text = Path(termbase).read_text(encoding="utf-8")
+        if (folded := fold_yo_text(text)) != text:
+            Path(termbase).write_text(folded, encoding="utf-8")
     try:
         tb = Termbase.load(termbase)
     except TermbaseError as e:
@@ -89,7 +93,7 @@ def check(candidates: Path | str, decisions: Path | str, termbase: Path | str,
             errors.append(f"{c} | reject: {c} is still a key of the termbase")
     ru: dict[str, str] = {}
     for e in current:
-        other = ru.setdefault(e.ru.lower(), e.zh)
+        other = ru.setdefault(ru_key(e.ru), e.zh)
         if other != e.zh:
             errors.append(f"ru «{e.ru}» is shared by {other} and {e.zh}: one referent → alias, two referents → two ru")
     firsts = _first_chapters(keys, chapters)

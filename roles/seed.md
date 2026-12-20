@@ -23,7 +23,7 @@ grep -rho '.\{0,30\}智慧蛊.\{0,30\}' original | head -5
 
 Each candidate ends in one of three decisions:
 
-- **accept**: the string is a name or term of one of the types below, and one ru is right in every occurrence. Write its entry to `termbase.txt`.
+- **accept**: the string is a name or concept of this novel, of one of the types below, whose one ru must read the same across the whole book. Write its entry to `termbase.txt`.
 - **alias**: the string is another spelling of the *referent* of an existing entry and reads with the same ru (古月山寨 and 古月寨, one village). Add it to that entry's aliases field. A form that needs another Russian name is its own entry, because an alias carries no ru of its own: 古月方源 is «Гуюэ Фан Юань» by `style.md`, a separate entry from 方源 «Фан Юань»; a nickname such as 方老魔 is its own entry too.
 - **reject**, with a reason of a few words:
   - a fragment: part of a longer name, or a name glued to a neighbouring word (方源来, 看着方源, 要用仙蛊);
@@ -38,7 +38,8 @@ A candidate already in `termbase.txt` is decided by where it stands: `accept` wh
 
 - **zh**: the candidate exactly as listed; two characters or more.
 - **ru**: by `style.md`, in the nominative, capitalised as in the middle of a sentence (гу лунного света, Цикада весны и осени, гора Цинмао). A gu name goes through every step of the naming steps in `style.md`, in order. A part that is a term with no entry yet (空窍 inside 第二空窍蛊, a path such as 力道) gets its own entry first, decided like any candidate, and the name is built on it. A ru that still stumbles in the step-6 sentences after reworking goes into the report's doubtful list. Whether a gu is a бессмертный гу (rank six and above, one of a kind) the text shows by its rank. Each *referent* gets its own ru, and two *referents* never share one: the reader would take them for one. A ru holds no `|` and no `,`, the field separators.
-- **тип**: one of персонаж, организация, место, гу, приём, ступень/понятие, существо, титул/прозвище, прочее, written exactly so. A named комбинация (…杀招) is приём.
+- Write `ru` without ё: е stands for it, like in the translated text (the type `приём` is the one exception, a fixed vocabulary word).
+- **тип**: one of персонаж, организация, место, гу, приём, понятие, существо, титул/прозвище, предмет (items, materials, plants, drinks), произведение (books, named contests, inheritances), written exactly so. A named комбинация (…杀招) is приём.
 - **примечание**: in Russian, one short phrase, only when the zh has two senses in the novel or the ru hides what the translator needs for the phrase (that a title is an insult, that a name belongs to two people). Otherwise empty: the note travels into every prompt with the entry.
 - **first chapter**: left empty; `seed-check` fills it.
 

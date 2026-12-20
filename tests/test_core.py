@@ -99,7 +99,7 @@ def test_every_pachka_of_a_volume_shares_the_prefix_and_core_is_committed_with_t
            ch(2, 1, 4, "白凝冰。")]
     seen = []
     # the first пачка adds a term that would win the ranking if the ядро were recomputed
-    answers = [answer_with_terms(chs[:1], "<new_terms>\n新词 — Новое — прочее\n</new_terms>\n")] + \
+    answers = [answer_with_terms(chs[:1], "<new_terms>\n新词 — Новое — предмет\n</new_terms>\n")] + \
               [answer_with_terms([c], "") for c in chs[1:]]
     runner.run(cfg, chs, root, call=fake(answers, seen))
     prefix = "STYLE-TEXT\n\n<glossary>\n方源 — Фан Юань\n春秋蝉 — Цикада\n"

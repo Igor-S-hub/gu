@@ -109,15 +109,15 @@ def test_delete_with_phrase_spans_the_mark_and_old_with_yo_matches(repo):
     assert "применено вердиктов: 1" in read(repo, "notes-review/0003.md")
 
 
-def test_a_phrase_that_drops_a_term_is_flagged():
+def test_a_phrase_that_drops_a_term_is_rejected_and_flagged():
     from gu_pipeline import termbase
     tb = termbase.Termbase([termbase.parse_line("春秋蝉 | Цикада | гу | | 1")])
     ch = chs()[0]
     text = "## Глава 1. Т\n\nЦикада летит[^1].\n\nАбзац 2.\n\n[^1]: Заметка\n"
     it = {"id": 1, "n": 1, "mark": 1}
     new, _, flags, applied = notes._apply(ch, text, [(it, ("delete", None, ("Цикада летит", "Жук летит")))], tb)
-    assert "Жук летит." in new and applied == 1
-    assert [f["check"] for f in flags] == ["term_missing"]
+    assert new is None and applied == 0  # the termbase variant rule rejects the verdict before term_missing can arise
+    assert [f["check"] for f in flags] == ["note_review"]
     _, _, flags, _ = notes._apply(ch, text, [(it, ("delete", None, None))], tb)
     assert flags == []  # no phrase, no new term finding
 
@@ -177,7 +177,7 @@ def test_parse_rejects_bad_id_duplicates_and_bad_phrase():
         notes.parse_answer(verdicts("1 | delete", "1 | phrase | a | b", "1 | phrase | c | d"), {1})
     with pytest.raises(notes.NotesError):
         notes.parse_answer(verdicts("1 | note | [^2]: текст"), {1})
-    assert notes.parse_answer(verdicts("1 | phrase | a | b", "1 | delete"), {1})[0] == {1: ("delete", None, ("a", "b"))}
+    assert notes.parse_answer(verdicts("1 | phrase | a | b", "1 | delete"), {1})[0] == {1: ("delete", None, ("a", "b"), [])}
 
 
 def test_note_added_later_to_an_already_reviewed_chapter_is_sent(repo):
@@ -217,3 +217,189 @@ def test_apply_keeps_the_in_volume_number_in_the_heading():
     text = "## Глава 52. Заголовок\n\nОдин[^1].\n\n[^1]: Заметка\n"
     new, _, _, _ = notes._apply(ch, text, [({"id": 1, "n": 1, "mark": 1}, ("delete", None, None))], None)
     assert new.startswith("## Глава 52. Заголовок\n")
+
+
+def _apply_phrase(text, phrase, tb, action="note", note="Н"):
+    ch = chs()[0]
+    it = {"id": 1, "n": 1, "mark": 1}
+    return notes._apply(ch, text, [(it, (action, note, phrase))], tb)
+
+
+def _tb():
+    from gu_pipeline import termbase
+    return termbase.Termbase([termbase.parse_line("不甘之心 | сердце горечи | гу | | 1")])
+
+
+SENT = "## Глава 1. Т\n\nОно звалось сердцем горечи.[^1]\n\nИ снова сердце горечи.\n\n[^1]: Заметка\n"
+
+
+def test_a_phrase_that_drops_a_termbase_variant_rejects_the_whole_verdict():
+    new, lines, flags, applied = _apply_phrase(SENT, ("сердцем горечи", "сердцем несмирения"), _tb())
+    assert new is None and applied == 0
+    assert [f["check"] for f in flags] == ["note_review"] and "termbase variant" in flags[0]["excerpt"]
+    assert "вердикт не применён" in lines[0]
+    new, _, flags, applied = _apply_phrase(SENT, ("сердцем горечи", "сердцем несмирения"), _tb(), action="delete")
+    assert new is None and applied == 0 and len(flags) == 1
+
+
+def test_b_a_phrase_outside_the_marked_sentence_is_rejected():
+    text = "## Глава 1. Т\n\nПервое слово. Тут метка[^1]. Дальше текст.\n\nАбзац 2.\n\n[^1]: Заметка\n"
+    new, lines, flags, applied = _apply_phrase(text, ("Первое слово", "Иное слово"), None)
+    assert new is None and applied == 0 and [f["check"] for f in flags] == ["note_review"]
+    assert "sentence" in flags[0]["excerpt"] and "вердикт не применён" in lines[0]
+    new, _, _, _ = _apply_phrase(text, ("Дальше текст", "Иное"), None, action="delete")
+    assert new is None
+
+
+def test_c_a_phrase_inside_the_marked_sentence_that_keeps_the_variant_is_applied():
+    new, _, flags, applied = _apply_phrase(SENT, ("Оно звалось", "Это звалось"), _tb())
+    assert applied == 1 and "Это звалось сердцем горечи.[^1]" in new and flags == []
+
+
+def test_d_delete_with_a_phrase_spanning_the_mark_place_still_works():
+    text = "## Глава 1. Т\n\nОдин два[^1] три.\n\nАбзац 2.\n\n[^1]: Заметка\n"
+    new, _, flags, applied = _apply_phrase(text, ("два три", "четыре"), None, action="delete")
+    assert applied == 1 and "Один четыре." in new and "[^" not in new and flags == []
+
+
+def test_e_without_a_termbase_only_the_sentence_rule_applies():
+    new, _, flags, applied = _apply_phrase(SENT, ("сердцем горечи", "сердцем несмирения"), None)
+    assert applied == 1 and "сердцем несмирения.[^1]" in new and flags == []
+    text = "## Глава 1. Т\n\nПервое слово. Тут метка[^1].\n\nАбзац 2.\n\n[^1]: Заметка\n"
+    new, _, flags, applied = _apply_phrase(text, ("Первое слово", "Иное слово"), None)
+    assert new is None and applied == 0 and len(flags) == 1
+    assert "phrase outside the sentence with the mark" in flags[0]["excerpt"]
+
+
+def test_f_a_phrase_that_loses_one_of_two_occurrences_of_a_variant_is_rejected():
+    text = "## Глава 1. Т\n\nСердце горечи. Оно звалось сердцем горечи.[^1]\n\nАбзац 2.\n\n[^1]: Заметка\n"
+    new, _, flags, applied = _apply_phrase(text, ("сердцем горечи", "сердцем несмирения"), _tb())
+    assert new is None and applied == 0 and "termbase variant" in flags[0]["excerpt"]
+    new, _, flags, applied = _apply_phrase(text, ("сердцем горечи", "сердца горечи"), _tb())
+    assert applied == 1 and flags == []
+
+
+# The glossary and the objection channel (gu-translation/08 follow-up).
+def _item(original, **kw):
+    return {"id": 1, "chapter": 1, "n": 1, "mark": 1, "original": original, "translation": "Пер[^1].", "text": "Н", **kw}
+
+
+def test_glossary_block_holds_the_termbase_entries_of_paragraph_n_only():
+    from gu_pipeline import prompt, termbase
+    tb = termbase.Termbase([termbase.parse_line("不甘之心 | сердце горечи | гу | | 1"),
+                            termbase.parse_line("春秋蝉 | Цикада | гу | | 1")])
+    msg = prompt.note_reviewer("STYLE", [_item("他有不甘之心。")], tb)
+    assert "<glossary>\n不甘之心 — сердце горечи\n</glossary>" in msg
+    assert "春秋蝉" not in msg
+    assert msg.index("<glossary>") < msg.index("<original>")
+
+
+def test_no_glossary_block_without_a_termbase_or_without_a_match():
+    from gu_pipeline import prompt, termbase
+    assert "<glossary>" not in prompt.note_reviewer("STYLE", [_item("他有不甘之心。")])
+    tb = termbase.Termbase([termbase.parse_line("春秋蝉 | Цикада | гу | | 1")])
+    assert "<glossary>" not in prompt.note_reviewer("STYLE", [_item("他有不甘之心。")], tb)
+
+
+def test_parse_accepts_an_objection_line_beside_a_note_without_a_phrase():
+    v, _, bad = notes.parse_answer(verdicts("1 | note | Текст", "1 | objection | 春秋蝉 | Цикада | вариант искажает образ"), {1})
+    assert v == {1: ("note", "Текст", None, [("春秋蝉", "Цикада", "вариант искажает образ")])} and bad == []
+
+
+def test_parse_keeps_a_pipe_inside_the_rationale():
+    v, _, bad = notes.parse_answer(verdicts("1 | note | Т", "1 | objection | 春秋蝉 | Цикада | образ | неверен"), {1})
+    assert v[1][3] == [("春秋蝉", "Цикада", "образ | неверен")] and bad == []
+
+
+@pytest.mark.parametrize("lines", [
+    ["1 | note | Т", "1 | objection | 春秋蝉 | Цикада"],                       # too few fields
+    ["1 | note | Т", "1 | objection | 春秋蝉 | | почему"],                      # empty field
+    ["1 | note | Т", "1 | objection | 春秋蝉 | Цикада — образ неверен"],       # dash form
+    ["1 | keep", "1 | objection | 春秋蝉 | Цикада | почему"],                    # not beside a note
+    ["1 | delete", "1 | objection | 春秋蝉 | Цикада | почему"],
+    ["1 | objection | 春秋蝉 | Цикада | почему"],                               # alone
+    ["1 | note | Т", "1 | phrase | а | б", "1 | objection | 春秋蝉 | Цикада | почему"],  # beside a phrase
+])
+def test_parse_flags_a_malformed_or_misplaced_objection_and_keeps_the_rest(lines):
+    v, _, bad = notes.parse_answer(verdicts(*lines), {1})
+    assert [i for i, _ in bad] == [1] and "objection" in bad[0][1]
+    assert all(x[3] == [] for x in v.values())
+    assert v.get(1, ("keep",))[0] == lines[0].split(" | ")[1] if len(lines) > 1 else 1 not in v
+
+
+def test_parse_rejects_a_second_objection_to_one_zh_for_an_id():
+    with pytest.raises(notes.NotesError):
+        notes.parse_answer(verdicts("1 | note | Т", "1 | objection | 春秋蝉 | Цикада | а", "1 | objection | 春秋蝉 | Жук | б"), {1})
+
+
+def batches_terms():
+    from test_arbiter import OLD
+    texts = {**TEXTS, (1, 1): f"{OLD}[^1].", (3, 1): f"{OLD}[^1]."}
+    return [with_notes(answer(chs()[:2], texts), {1: ["[^1]: Заметка А", "[^2]: Заметка Б"]}),
+            with_notes(answer(chs()[2:], texts), {3: ["[^1]: Заметка В"]})]
+
+
+def cfg_terms(root):
+    import dataclasses
+    return dataclasses.replace(cfg_for(root), term_check=True)
+
+
+def test_boundary_queues_a_valid_objection_in_the_translators_format_and_flags_an_invalid_one(repo):
+    call, seen = calls(*batches_terms(), verdicts("1 | note | Новая А", "1 | objection | 春秋蝉 | Цикада Весны | образ искажён",
+                                            "2 | note | Новая Б", "2 | objection | 无此词 | Что-то | нет такого"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    assert read(repo, "arbiter-queue.txt") == "0001 | objection | 春秋蝉 — Цикада Весны — образ искажён\n"
+    assert "arbiter-queue.txt" in git(repo, "show", "--name-only", "--format=").split()
+    assert git(repo, "status", "--porcelain", "-uno").strip() == ""
+    [rec] = [r for r in read_flags(repo) if r["check"] == "bad_objection_line"]
+    assert "无此词" in rec["excerpt"]
+    rep = read(repo, "notes-review/0003.md")
+    assert "春秋蝉 — Цикада Весны — образ искажён" in rep
+
+
+def test_objection_to_the_same_ru_is_flagged_not_queued(repo):
+    from test_arbiter import OLD
+    call, _ = calls(*batches_terms(), verdicts("1 | note | Новая А", f"1 | objection | 春秋蝉 | {OLD} | почему",
+                                         "2 | keep", "3 | keep"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    assert not (repo / "arbiter-queue.txt").exists()
+    assert any(r["check"] == "bad_objection_line" for r in read_flags(repo))
+
+
+def test_the_reviewer_message_carries_the_glossary_when_term_check_is_on(repo):
+    call, seen = calls(*batches_terms(), verdicts("1 | keep", "2 | keep", "3 | keep"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    [rev] = reviews(seen)
+    assert "<glossary>\n春秋蝉 — " in rev.stdin
+
+
+def test_boundary_appends_to_an_existing_queue_on_its_own_line(repo):
+    (repo / "arbiter-queue.txt").write_text("0001 | collision | старая строка", encoding="utf-8")
+    git(repo, "add", "arbiter-queue.txt"); git(repo, "commit", "-qm", "queue")
+    call, _ = calls(*batches_terms(), verdicts("1 | note | Новая А", "1 | objection | 春秋蝉 | Цикада Весны | образ", "2 | keep", "3 | keep"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    lines = read(repo, "arbiter-queue.txt").splitlines()
+    assert lines == ["0001 | collision | старая строка", "0001 | objection | 春秋蝉 — Цикада Весны — образ"]
+
+
+def test_objection_without_a_termbase_is_flagged_and_not_queued(repo):
+    call, _ = calls(*batches_terms(), verdicts("1 | note | Новая А", "1 | objection | 春秋蝉 | Цикада Весны | образ", "2 | keep", "3 | keep"))
+    runner.run(cfg_for(repo), chs(), repo, call=call)
+    assert not (repo / "arbiter-queue.txt").exists()
+    [rec] = [r for r in read_flags(repo) if r["check"] == "bad_objection_line"]
+    assert "no termbase is loaded" in rec["excerpt"]
+
+
+def test_chapters_changed_counts_translation_files_only(repo, capsys):
+    call, _ = calls(*batches_terms(), verdicts("1 | keep", "2 | keep", "3 | note | Заметка В", "3 | objection | 春秋蝉 | Цикада Весны | образ"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    assert "arbiter-queue.txt" in git(repo, "show", "--name-only", "--format=").split()
+    assert "глав изменено 0" in capsys.readouterr().out
+
+
+def test_boundary_survives_a_malformed_objection_line(repo):
+    call, _ = calls(*batches_terms(), verdicts("1 | note | Новая А", "1 | objection | 春秋蝉 | Цикада — образ", "2 | keep", "3 | keep"))
+    runner.run(cfg_terms(repo), chs(), repo, call=call)
+    assert not (repo / "arbiter-queue.txt").exists()
+    assert any(r["check"] == "bad_objection_line" for r in read_flags(repo))
+    assert "[^1]: Новая А" in "".join(p.read_text(encoding="utf-8") for p in (repo / "translation/ru").rglob("*.md"))

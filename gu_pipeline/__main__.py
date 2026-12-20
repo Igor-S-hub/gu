@@ -40,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--decisions", default="seed-decisions.txt")
     sc.add_argument("--termbase", default="termbase.txt")
     sc.add_argument("--next", type=int, default=0, help="print the next N undecided candidates")
+    fy = sub.add_parser("fold-yo", help="one-off: fold ё in the термбаза and drop obsolete entries that became duplicates")
+    fy.add_argument("--termbase", default="termbase.txt")
     cw = sub.add_parser("common-words", help="list current entries that look like common words (backfill for the арбитр)")
     cw.add_argument("--config", default="pipeline.toml")
     cw.add_argument("--original", default="original")
@@ -50,6 +52,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "seed-check":
         from . import seed
         return seed.main(args.candidates, args.decisions, args.termbase, corpus.load(args.original), args.next)
+    if args.cmd == "fold-yo":
+        from . import termbase
+        removed = termbase.fold_yo_file(args.termbase)
+        print("\n".join(f"removed: {e.line()}" for e in removed) or "nothing removed")
+        return 0
     if args.cmd == "rank-candidates":
         from . import candidates
         path, gu, total = candidates.run(corpus.load(args.original), args.out, top=args.top,

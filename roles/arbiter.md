@@ -46,7 +46,7 @@ The answer is the two blocks and nothing else: no code fence, no text around the
 </log>
 ```
 
-- `<decisions>`: one line per item, `id | keep`, `id | change | zh | new ru`, or `id | local | n | instruction`, or `id | note | zh | text`, where n is the `n` of one of the item's own `<excerpt>` blocks, the instruction is one short Russian sentence, and text is the примечание prefix; fields separated by ` | `, no `|` inside a ru or text. A `common_word` item takes `note` or `keep` only.
+- `<decisions>`: one line per item, `id | keep`, `id | change | zh | new ru`, or `id | local | n | instruction`, or `id | note | zh | text`, where n is the `n` of one of the item's own `<excerpt>` blocks, the instruction is one short Russian sentence, and text is the whole new примечание (it replaces the current one); fields separated by ` | `, no `|` inside a ru or text. A `common_word` item takes `note` or `keep` only.
 - `<log>`: in Russian, one entry `№id.` per item in the order of `<decisions>`. The human who reads it knows no Chinese and may veto the Russian sound, so each entry names the old and new ru in full and gives the reason in Russian words: what the hanzi mean, who or what the referent is, with a short quote from a `<translation>` excerpt.
 
 A form the script cannot parse is retried once, then the run stops with the queue intact.

@@ -30,7 +30,7 @@ class ArbiterError(ValueError):
 class Decision:
     id: int
     kind: str  # "keep" | "change" | "local" (a keep with a paragraph instruction in `ru`, paragraph in `n`)
-    # | "note" (common_word items only: `ru` is the text put in front of the примечание)
+    # | "note" (common_word items only: `ru` is the whole new примечание, it replaces the current one)
     zh: str = ""
     ru: str = ""
     n: int = 0
@@ -251,10 +251,16 @@ def _reject(d: Decision, tb: termbase.Termbase, done: set[str], log: str = "", s
         return f"термин {d.zh} не найден среди действующих записей термбазы"
     if d.zh in done:
         return f"термин {d.zh} уже менялся в этом запуске"
-    if "|" in d.ru or d.ru == cur.ru:
+    ru = termbase.fold_yo(d.ru)
+    spelling = " ".join(ru.split())
+    if "|" in d.ru or spelling == " ".join(termbase.fold_yo(cur.ru).split()):
         return f"неподходящий вариант {d.ru!r}"
-    if any(termbase.ru_key(e.ru) == termbase.ru_key(d.ru) and e.status == termbase.CURRENT for e in tb.entries):
+    key = termbase.ru_key(ru)
+    if key and any(e is not cur and termbase.ru_key(e.ru) == key and e.status == termbase.CURRENT for e in tb.entries):
         return f"вариант {d.ru!r} уже занят другой записью"
+    if any(e.zh == d.zh and e.status == termbase.OBSOLETE
+           and " ".join(termbase.fold_yo(e.ru).split()) == spelling for e in tb.entries):
+        return f"вариант {d.ru!r} уже заменён ранее (возврат к устаревшему варианту)"
     if _bad_rule(d, log, style):
         return "ссылка на правило без дословной цитаты из стиля"
     return None
@@ -285,6 +291,8 @@ def _fixed_paragraphs(res: engine.Result, asked: set[int], body: list[str]) -> d
     return {n: mechanics._yo(t) for n, t in fixed.items()}
 
 
+# The sentence guard of the ретроправка: it only splits text to find what the model changed, so it needs no quotes or
+# dashes (unlike _starts_sentence, which decides whether a capital belongs to the sentence or to the term).
 _SENTENCE_END = re.compile(r"(?<=[.!?\u2026])\s+")
 
 
@@ -296,6 +304,45 @@ def _only_term_sentences(before: str, after: str, old_ru: str) -> bool:
     kept = set(_sentences(after))
     term = checks._lemma_seq(old_ru)
     return all(checks._contains(checks._lemma_seq(s), term) for s in _sentences(before) if s not in kept)
+
+
+_END = ".!?\u2026"
+_CLOSING_QUOTES = "\u00bb\u201c\u201d\""  # » “ ” " (the last two also open: only after _END do they count as closing)
+_DASHES = "\u2014\u2013"
+
+
+# True when the text in front of a word ends a sentence: paragraph start, sentence-end punctuation, a closing quote
+# that follows it («Стой!» Цикада), or a dialogue dash that itself starts a sentence (`. — `, `» — `).
+# An abbreviation ("т. е. цикада") counts as a sentence end: its capital is not told from the sentence's.
+def _starts_sentence(before: str) -> bool:
+    b = before.rstrip()
+    if b[-1:] in _DASHES and b:
+        b = b[:-1].rstrip()
+        return not b or b[-1] in _END or b[-1] in _CLOSING_QUOTES
+    return not b or b[-1] in _END or (b[-1] in _CLOSING_QUOTES and b[-2:-1] in _END)
+
+
+# A case-only change needs a paragraph only where an occurrence of the term has a word whose first-letter case
+# (in each part of a hyphenated word) differs from the new variant. A word at the start of a sentence is exempt:
+# its capital is the sentence's, not the term's.
+def _wrong_case(paragraph: str, old_ru: str, new_ru: str) -> bool:
+    new_words = [t.word for t in checks.tokens(new_ru)]
+    for occurrence in checks.term_occurrences(paragraph, old_ru):
+        for j, t in enumerate(occurrence):
+            if j == 0 and _starts_sentence(t.before):
+                continue
+            parts, new_parts = t.word.split("-"), new_words[j].split("-")
+            if len(parts) != len(new_parts) or any(p[:1].isupper() != q[:1].isupper() for p, q in zip(parts, new_parts)):
+                return True
+    return False
+
+
+# Case-only: the variants are equal after casefold, ё -> е and whitespace collapse, punctuation kept
+# (unlike termbase.ru_key), and have the same lemmas.
+def _case_only(old_ru: str, new_ru: str) -> bool:
+    def norm(ru: str) -> str:
+        return " ".join(ru.casefold().replace("ё", "е").split())
+    return checks._lemma_seq(old_ru) == checks._lemma_seq(new_ru) and norm(old_ru) == norm(new_ru)
 
 
 def _retro_chapter(cfg: Config, root: Path, tb: termbase.Termbase, ch: Chapter, body: list[str], bad: list[int],
@@ -325,6 +372,7 @@ def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termba
            new: termbase.Entry, style: str, step_call, contents: dict[str, str], boundary: int,
            progress: Progress | None = None) -> tuple[list[dict], list[str]]:
     keys, term = _keys(tb, new.zh), checks._lemma_seq(old.ru)
+    case_only = _case_only(old.ru, new.ru)
     masks = _masks(keys, tb)
     flags: list[dict] = []
     lines: list[str] = []
@@ -343,6 +391,8 @@ def _retro(cfg: Config, chapters: list[Chapter], root: Path, tb: termbase.Termba
         # only paragraphs whose translation still holds the old variant go to the model
         # (any form of it, even one another entry also holds: the model tells them apart by the original)
         bad = [n for n in hits if checks._contains(checks._lemma_seq(body[n - 1]), term)]
+        if case_only:  # the paragraphs already in the new casing need no change
+            bad = [n for n in bad if _wrong_case(body[n - 1], old.ru, new.ru)]
         if bad:
             asked = {str(n): body[n - 1] for n in bad}
             done = progress and progress.retro(new.zh, ch.global_number)
@@ -408,11 +458,11 @@ def run_boundary(cfg: Config, chapters: list[Chapter], root: Path, boundary: int
             if d and d.kind == "note":
                 before = next(e for e in tb.entries if e.zh == d.zh and e.status == termbase.CURRENT)
                 after = termbase.Entry(**vars(before))
-                after.note = f"{d.ru}; {before.note}" if before.note else d.ru
+                after.note = termbase.fold_yo(d.ru)
                 tb_text = termbase.replace_line(tb_text, before, after)
                 before.note = after.note
                 contents[TERMBASE_FILE] = tb_text
-                report.append(label + f"примечание добавлено: {d.zh}: {d.ru}")
+                report.append(label + f"примечание заменено: {d.zh}: {d.ru}")
                 continue
             if d is None or d.kind in ("keep", "local"):
                 report.append(label + ("оставлено" if d else "оставлено (решения нет, по умолчанию)"))

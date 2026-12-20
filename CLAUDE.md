@@ -1,6 +1,7 @@
 ## Language
 
 Write code and doocumentation in English.
+User don't know Chineese language.
 
 ## Agent skills
 

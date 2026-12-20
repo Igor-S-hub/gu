@@ -52,7 +52,7 @@ def wait_line(total_seconds: float) -> None:
 
 
 def limit_wait_line(engine: str, lim, over: list, nap: float) -> None:
-    """One line per nap of the limit gate. `lim` is None when no limits were ever obtained; `lim.stale` marks the last known ones; `over` the windows at or over."""
+    """One line per nap of the limit gate. `lim` is None when no limits were ever obtained (only after a refusal); `lim.stale` marks the last known ones; `over` the windows at or over."""
     fmt = lambda t: datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
     if lim is None:
         state = "лимиты неизвестны"
