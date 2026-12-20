@@ -14,3 +14,5 @@
 0942 | collision | 愤怒小鸟 — Сердитые птички (ru already used for 愤怒的小鸟)
 0944 | objection | 石磊 — каменные глыбы — в «身上的肌肉如块块石磊» слово употреблено как обычное нарицательное («каменные глыбы» в сравнении с мышцами звериного человека), а не как имя Ши Лэй; подстановка имени разрушает фразу, поэтому в тексте переведено по смыслу
 0945 | common_word | 碎片世界 — осколочный мир (common word: in 16 chapters before its first)
+0949 | common_word | 神不知 — Боги не ведают (common word: in 11 chapters before its first)
+0949 | common_word | 鬼不觉 — Духи не чуют (common word: in 13 chapters before its first)
