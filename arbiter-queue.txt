@@ -8,4 +8,3 @@
 0882 | common_word | 战阵 — боевая формация (common word: in 12 chapters before its first)
 0885 | alias | 万我大手印 — Великая печать ладони (suspected alias of 大手印)
 0888 | collision | 消仙散云雨 — Дождь рассеяния бессмертной эссенции (ru already used for 消仙散元雨)
-0893 | collision | 沈启元 — Сун Циюань (ru already used for 宋启元)
