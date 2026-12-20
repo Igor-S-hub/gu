@@ -313,12 +313,15 @@ def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay: 
     return res
 
 
-def _used_percent(lim: engine.Limits) -> dict:
+def _used_percent(lim: engine.Limits | None) -> dict:
+    if lim is None:  # limits unknown: the call is tried anyway
+        return {}
     return {"usedPercent": {"5h": lim.primary.used_percent, "week": lim.secondary.used_percent}}
 
 
 # The gate is one loop, before a call and after a usage-limit failure alike: read the limits of the step's engine;
-# if both windows are under their thresholds (known limits only), go; otherwise print a ledger line, nap CHECK_EVERY
+# if both windows are under their thresholds, or the limits are unknown (never obtained: try the call, its answer
+# carries the actual limits), go; otherwise print a ledger line, nap CHECK_EVERY
 # and read again in waiting mode. The nap is cut into sleeps measured against the wall clock: time.sleep runs on the
 # monotonic clock, which stops during system suspend, so after a resume the nap ends no later than CHECK_EVERY.
 CHECK_EVERY = 300.0
@@ -342,12 +345,12 @@ def _nap(sleep, clock) -> None:
         sleep(min(CHECK_EVERY, left))
 
 
-def _gate(thresholds: dict[str, float], limits, engine_name: str, sleep, clock, refused: bool = False) -> engine.Limits:
+def _gate(thresholds: dict[str, float], limits, engine_name: str, sleep, clock, refused: bool = False) -> engine.Limits | None:
     """`refused`: the engine just refused the call, so at least one nap precedes the next call."""
     lim = _read(limits, engine_name, engine.WAITING if refused else engine.BEFORE_CALL)
     while True:
         over = _over(thresholds, lim, clock()) if lim else []
-        if lim and not over and not refused:
+        if not over and not refused:
             return lim
         ledger.limit_wait_line(engine_name, lim, over, CHECK_EVERY)
         _nap(sleep, clock)

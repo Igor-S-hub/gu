@@ -399,15 +399,14 @@ def test_gate_thresholds_are_per_window(repo):
     assert t.sleeps == [300]
 
 
-def test_gate_unknown_limits_nap_and_recheck(repo, capsys):
+def test_gate_unknown_limits_try_the_call_without_waiting(repo, capsys):
     root, cfg = repo
     chs = chapters()
-    t, reads = FakeTime(), Reads(None, None, ok())
+    t, reads = FakeTime(), Reads(None)
     runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
                sleep=t.sleep, clock=t.clock, limits=reads)
-    assert t.sleeps == [300, 300] and [m for _, m in reads.seen] == ["before_call", "waiting", "waiting"]
-    out = capsys.readouterr().out
-    assert out.count("ЛИМИТ") == 2 and "неизвестны" in out
+    assert t.sleeps == [] and [m for _, m in reads.seen] == ["before_call"]
+    assert "ЛИМИТ" not in capsys.readouterr().out
 
 
 def test_gate_window_whose_reset_time_has_passed_counts_as_reset(repo):
@@ -448,7 +447,7 @@ def test_gate_nap_is_measured_against_the_wall_clock(repo):
         if len(t.sleeps) == 1:
             t.now += 20000  # suspended during the first nap
     runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
-               sleep=sleep, clock=t.clock, limits=Reads(None, ok()))
+               sleep=sleep, clock=t.clock, limits=Reads(engine.Limits(win(99), win(1)), ok()))
     assert t.sleeps == [300]
 
 
@@ -458,7 +457,7 @@ def test_gate_nap_continues_when_a_sleep_returns_early(repo):
     t = FakeTime()
     sleep = lambda s: t.sleep(s / 2)  # a sleep cut short
     runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
-               sleep=sleep, clock=t.clock, limits=Reads(None, ok()))
+               sleep=sleep, clock=t.clock, limits=Reads(engine.Limits(win(99), win(1)), ok()))
     assert t.now == 300 and len(t.sleeps) > 1
 
 
@@ -469,7 +468,7 @@ def test_gate_uses_the_engine_of_the_step(repo, monkeypatch):
     cfg = Config(cfg.batch_hanzi, cfg.style, {"translator": Step("other", "m", "medium", root / "role.md")},
                  term_check=False, limit=80, limit_week=80)
     chs = chapters()
-    t, reads = FakeTime(), Reads(None, ok())
+    t, reads = FakeTime(), Reads(engine.Limits(win(99), win(1)), ok())
     runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
                sleep=t.sleep, clock=t.clock, limits=reads)
     assert reads.seen == [("other", "before_call"), ("other", "waiting")]
@@ -484,16 +483,16 @@ def test_malformed_limit_payload_is_a_hard_stop(repo):
     t = FakeTime()
     with pytest.raises(runner.HardStop, match="bad payload"):  # also while waiting
         runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
-                   sleep=t.sleep, clock=t.clock, limits=Reads(None, engine.LimitReadError("bad payload")))
+                   sleep=t.sleep, clock=t.clock, limits=Reads(engine.Limits(win(99), win(1)), engine.LimitReadError("bad payload")))
 
 
-def test_unknown_limits_while_waiting_nap_again_not_stop(repo):
+def test_unknown_limits_while_waiting_end_the_wait_and_try(repo):
     root, cfg = repo
     chs = chapters()
     t = FakeTime()
     runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
-               sleep=t.sleep, clock=t.clock, limits=Reads(engine.Limits(win(99), win(1)), None, None, ok()))
-    assert t.sleeps == [300, 300, 300]
+               sleep=t.sleep, clock=t.clock, limits=Reads(engine.Limits(win(99), win(1)), None, ok()))
+    assert t.sleeps == [300]
 
 
 def test_usage_limit_error_discards_the_unit_naps_and_runs_the_same_loop(repo, capsys):
@@ -528,15 +527,15 @@ def test_after_a_refusal_with_limits_under_the_thresholds_it_still_naps_once(rep
     assert t.sleeps == [300]
 
 
-def test_after_a_refusal_unknown_limits_nap_and_recheck(repo):
+def test_after_a_refusal_unknown_limits_nap_once_then_try(repo):
     root, cfg = repo
     chs = chapters()
     err = engine.Result(None, "s", engine.Tokens(), 1, 0.1, engine.Failure("usage_limit", "usage limit"))
     answers = [err, engine.Result(good_answer(chs[:2]), "s2", engine.Tokens(), 0, 1)]
     t = FakeTime()
     runner.run(cfg, chs, root, call=lambda inv, u, extra=None: answers.pop(0), limit_chapters=1,
-               sleep=t.sleep, clock=t.clock, limits=Reads(ok(), None, None, ok(), ok()))
-    assert t.sleeps == [300, 300]
+               sleep=t.sleep, clock=t.clock, limits=Reads(ok(), None, None, ok()))
+    assert t.sleeps == [300]
 
 
 # --- a Claude step end-to-end through the gate, with a fake Claude CLI -------------------------------------------
@@ -596,17 +595,16 @@ def test_claude_step_runs_through_the_gate_asking_usage_once_then_using_the_even
     assert (root / "translation/ru/volume 1/1.md").exists() and (root / "translation/ru/volume 1/3.md").exists()
 
 
-def test_claude_step_naps_on_unknown_usage_asking_again_only_after_30_minutes(claude_repo, monkeypatch):
+def test_claude_step_with_unknown_usage_tries_the_call_without_waiting(claude_repo, monkeypatch):
     from gu_pipeline.engine import _claude
     root, cfg = claude_repo
     chs = chapters()
-    cli = FakeClaudeCli(monkeypatch, [(CLAUDE_FIX / "usage_null.jsonl").read_text(encoding="utf-8"),
-                                      (CLAUDE_FIX / "usage_ok.jsonl").read_text(encoding="utf-8")],
+    cli = FakeClaudeCli(monkeypatch, [(CLAUDE_FIX / "usage_null.jsonl").read_text(encoding="utf-8")],
                         [claude_stream(good_answer(chs[:2]))])
     t = FakeTime()
     monkeypatch.setattr(_claude, "_now", t.clock)
     runner.run(cfg, chs, root, limit_chapters=1, sleep=t.sleep, clock=t.clock)
-    assert cli.asked == ["usage", "usage", "call"] and t.sleeps == [300] * 6
+    assert cli.asked == ["usage", "call"] and t.sleeps == []
 
 
 def test_claude_usage_limit_refusal_waits_and_restarts_without_a_redundant_usage_request(claude_repo, monkeypatch):
