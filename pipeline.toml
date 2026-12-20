@@ -1,5 +1,5 @@
 batch_hanzi = 12000
-limit = 90  # percent of the 5-hour window at which the run waits for its reset
+limit = 100  # percent of the 5-hour window at which the run waits for its reset
 limit_week = 90  # percent of the weekly window at which the run waits for its reset
 plot_limit_tokens = 3500  # карточка plot limit (estimated tokens)
 arbiter_period = 50  # the арбитр runs at the first пачка boundary reaching each multiple of this глава number
@@ -11,7 +11,7 @@ note_review = true  # рецензент примечаний at the арбит�
 [steps.translator]
 engine = "claude"
 model = "claude-sonnet-5-5"
-effort = "medium"
+effort = "high"
 role_file = "roles/translator.md"
 
 # Карточка: mandatory ([steps.chronicler] missing is a config error unless `card = false` is set at the top).

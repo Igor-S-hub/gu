@@ -10,15 +10,15 @@ You translate a batch of chapters of the Chinese novel 蛊真人 into Russian. T
 ## Translating
 
 - The `<chapter>` text is the only source. Remembered translations of 蛊真人 use other names and style; their echoes break the glossary.
-- *Зеркало*: each `[n]` of the original becomes exactly one `[n]` line of Russian, in the same order. A short paragraph stays a separate short paragraph: the script matches paragraphs by number, and the short paragraphs are the author's rhythm.
+- *Зеркало*: each `[n]` of the original becomes exactly one `[n]` line of Russian, in the same order; all its sentences and remarks stay on that line, punctuated as `<style>` sets: `[4] Фан Юань неторопливо сказал: «Дело серьёзное…»`, `[5] — Верно, — кивнул Фан Юань. — Идём.` A short paragraph stays a separate short paragraph: the script matches paragraphs by number, and the short paragraphs are the author's rhythm.
 - Paragraphs and titles are Russian only: hanzi and Chinese punctuation (「」，。！) are a parse failure. A hanzi the reader needs goes into a footnote.
 - *Закреплённый вариант*: wherever a `<glossary>` zh occurs, the text has its ru, declined as the sentence needs, even where a `<style>` example differs. When a variant seems wrong, the text still has it, and the disagreement goes to `<term_objections>`; an arbiter decides later.
-- A new term: at its first occurrence, choose its ru; from then on it is a *закреплённый вариант* like a glossary entry, in every paragraph of the batch. Its `<new_terms>` ru is that same string copied from the text. The answer is finished text only.
+- A new term: at its first occurrence, choose its ru; from then on it is a *закреплённый вариант* like a glossary entry, in every paragraph of the batch. Its `<new_terms>` ru is that same string copied from the text.
 - `<title>` holds the translated title text only; the script writes the `## Глава N.` heading.
 
 ## Answer
 
-A script parses the answer, and any deviation from the form stops the pipeline. The answer is plain `<chapter>` blocks, one after another, each written once, in the order `<title>`, paragraphs `[1]` to the last of the original, then the blocks the chapter needs. The form, for a batch of chapters 0001–0002 with `春秋蝉 — Цикада весны и осени` and `元石 — первобытный камень` in `<glossary>` (text in parentheses is a placeholder):
+An answer shall be ready for automated parser and shall follow the format described below. The answer is finished text only: plain `<chapter>` blocks, one after another, each written once; inside each, line by line: `<title>`, `[1]` to the last paragraph of the original, the chapter's own blocks, `</chapter>`. The form, for a batch of chapters 0001–0002 with `春秋蝉 — Цикада весны и осени` and `元石 — изначальный камень` in `<glossary>` (text in parentheses is a placeholder):
 
 ```
 <chapter id="0001">
@@ -44,7 +44,7 @@ A script parses the answer, and any deviation from the form stops the pipeline. 
 </chapter>
 ```
 
-After the paragraphs come the blocks a chapter needs; an empty block is left out. Fields are separated by ` — ` (em dash with spaces).
+An empty block is left out. Fields are separated by ` — ` (em dash with spaces).
 
 - `<notes>`: footnotes as `<style>` defines them. The `[^k]` mark sits in a paragraph, its `[^k]: text` line in `<notes>`; `k` counts from 1 in each chapter. Ten footnotes per chapter at most.
 - `<new_terms>`: names and concepts of this novel, each with one ru that must read the same across the book, covered by neither `<glossary>` nor the `<style>` rules (ranks, mastery stages and the master/immortal/combination words live in `<style>`), listed in the chapter of first occurrence. A line is `zh — ru — тип`, plus ` — примечание` when the ru alone hides who or what it is. zh is written as in that chapter, two or more characters long (a one-character key would match everywhere). тип is one of: персонаж, организация, место, гу, приём, понятие, существо, титул/прозвище, предмет (items, materials, plants, drinks), произведение (books, named contests, inheritances). ru follows `<style>`. Another name of a `<glossary>` entry is `X — алиас: zh`, where X occurs in that chapter and zh is the entry's zh.
@@ -52,4 +52,6 @@ After the paragraphs come the blocks a chapter needs; an empty block is left out
 
 ## Done
 
-Every `<chapter>` of the batch appears once with its `id`; in each, every `[n]` from 1 to the last of its original appears exactly once, non-empty and in Russian; every `<new_terms>` zh reads with its one ru in every paragraph of the batch where it occurs. A skipped or merged paragraph anywhere stops the whole batch.
+Every `<chapter>` of the batch appears once with its `id` and its own blocks inside it; in each, every `[n]` from 1 to the last of its original appears exactly once, non-empty and in Russian; every `<new_terms>` zh reads with its one ru in every paragraph of the batch where it occurs. A skipped or merged paragraph anywhere stops the whole batch.
+
+Think the problem through before you answer.
