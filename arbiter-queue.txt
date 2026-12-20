@@ -3,3 +3,6 @@
 0906 | common_word | 北原僵盟 — Союз мертвецов Северной равнины (common word: in 23 chapters before its first)
 0907 | common_word | 花海 — Цветочное море (common word: in 17 chapters before its first)
 0907 | common_word | 变形 — гу Перевоплощение (common word: in 20 chapters before its first)
+0933 | common_word | 野生仙蛊 — дикий бессмертный гу (common word: in 5 chapters before its first)
+0933 | collision | 野生蛊虫 — дикий гу (ru already used for 野蛊)
+0933 | common_word | 野生蛊虫 — дикий гу (common word: in 32 chapters before its first)
