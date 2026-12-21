@@ -23,3 +23,9 @@
 0980 | common_word | 冰原 — ледяная равнина (common word: in 10 chapters before its first)
 0980 | objection | 全力以赴蛊 — гу Полная сила — в тексте речь о бессмертном гу шестого ранга, а не о смертном: «全力以赴蛊的六转仙蛊方», «炼制六转全力以赴蛊»; по правилам стиля бессмертный гу — с заглавной и без склонения имени, как у записи 全力以赴仙蛊
 0981 | common_word | 按兵不动 — Замершее войско (common word: in 5 chapters before its first)
+0988 | common_word | 魔仙 — демонический бессмертный (common word: in 12 chapters before its first)
+0988 | objection | 全力以赴蛊 — гу Полная сила — в [2] «正在炼制全力以赴蛊» и в [105] «全力以赴蛊还未炼制出来» речь о ещё не созданном бессмертном гу; в [87] тот же процесс назван «尝试炼制全力以赴仙蛊», а в [5] смертный гу назван «五转全力以赴蛊»; вариант «гу полной силы» читается как смертный вид
+0989 | common_word | 十绝仙僵 — бессмертный мертвец десяти предельных задатков (common word: in 6 chapters before its first)
+0990 | common_word | 蛊仙界 — мир бессмертных мастеров гу (common word: in 51 chapters before its first)
+0990 | collision | 蛊仙世界 — мир бессмертных мастеров гу (ru already used for 蛊仙界)
+0991 | common_word | 光门 — световые врата (common word: in 5 chapters before its first)
