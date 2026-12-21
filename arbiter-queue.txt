@@ -5,3 +5,5 @@
 0963 | common_word | 山寨 — стан (common word: in 167 chapters before its first)
 0963 | common_word | 战意 — боевой дух (common word: in 58 chapters before its first)
 0963 | objection | 信蛊 — гу верности — здесь это гу, которым клянутся при побратимстве, а не гу, пересылающий вести: «斩鸡头，喝血酒，用信蛊发誓……»
+0964 | objection | 浪迹天涯 — скитающиеся по свету — в оригинале это обычный оборот при «魔道强者», а не бессмертный гу: «对这些浪迹天涯的魔道强者，比其他家族，还要更加小心对待».
+0966 | collision | 姚家 — клан Яо (ru already used for 药家)
