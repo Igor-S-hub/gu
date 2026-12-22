@@ -21,3 +21,5 @@
 1035 | common_word | 气相 — Цисян (common word: in 6 chapters before its first)
 1035 | common_word | 白相 — Байсян (common word: in 23 chapters before its first)
 1035 | common_word | 吃相 — Чисян (common word: in 7 chapters before its first)
+1042 | alias | 魂啸 — гу Вопль души (suspected alias of 魂啸仙蛊)
+1042 | objection | 故意 — нарочно / намеренно — в оригинале это обычное наречие «умышленно», а не вид воли: «这五界山脉就是他为了研究，故意改造而成。»; то же в «故意缓了一步» и «故意接近戚灾», где «намеренная воля» читается как бессмыслица
