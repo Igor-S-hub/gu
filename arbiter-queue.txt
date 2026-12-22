@@ -16,3 +16,8 @@
 1030 | objection | 百花 — сотни цветов (в обороте, не имя) — в тексте это часть идиомы, а не имя Бай Хуа: «各大流派百花齐放»
 1032 | common_word | 衣蛊 — одежный гу (common word: in 20 chapters before its first)
 1032 | objection | 大毛 — шовинизм мохнатых людей (не имя) — здесь это часть слова, а не имя Первого Мохнатого: «琅琊地灵的语气中，四处洋溢着大毛民主义的浓烈气息»
+1034 | collision | 泥地蛊 — гу трясины (ru already used for 泥泞蛊)
+1034 | objection | 故意 — нарочно — в 1034 это обычное наречие «умышленно», а не вид воли: «不会是你故意放上去的吧», «爷爷你这是故意的».
+1035 | common_word | 气相 — Цисян (common word: in 6 chapters before its first)
+1035 | common_word | 白相 — Байсян (common word: in 23 chapters before its first)
+1035 | common_word | 吃相 — Чисян (common word: in 7 chapters before its first)
