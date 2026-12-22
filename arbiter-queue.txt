@@ -34,3 +34,4 @@
 0998 | common_word | 黄沙 — Хуан Ша (common word: in 10 chapters before its first)
 0998 | common_word | 棋子 — фигура (common word: in 70 chapters before its first)
 0999 | objection | 青山在 — зелёные горы (в пословице, не гу) — в [59] фраза «留得青山在不愁没柴烧» — устойчивая пословица («пока зелёные горы стоят, дров не будет недостатка»), а не название гу; подстановка «гу зеленых гор» ломает смысл
+1000 | common_word | 十大尊者 — десять великих почтенных (common word: in 7 chapters before its first)
