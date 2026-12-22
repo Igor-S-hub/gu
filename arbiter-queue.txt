@@ -26,3 +26,4 @@
 1131 | objection | 剑遁 — гу Ускользающий меч — это краткая форма 剑遁仙蛊 одного и того же бессмертного гу: «只有剑遁仙蛊，他要用剑遁取代飞剑», «剑遁是用来挪移的仙蛊»; отдельный вариант «гу Мечевой побег» создаёт впечатление двух разных гу
 1132 | alias | 骨刺 — гу Костяной шип (suspected alias of 骨刺仙蛊)
 1132 | common_word | 骨刺 — гу Костяной шип (common word: in 17 chapters before its first)
+1137 | common_word | 万我大军 — армия Легиона (common word: in 5 chapters before its first)
