@@ -10,3 +10,7 @@
 1167 | common_word | 白毛 — белошерстные (common word: in 16 chapters before its first)
 1167 | common_word | 黄毛 — желтошерстные (common word: in 8 chapters before its first)
 1168 | common_word | 雷球 — громовой шар (common word: in 13 chapters before its first)
+1174 | common_word | 不是仙 — Небессмертный (common word: in 20 chapters before its first)
+1175 | collision | 在乎仙蛊 — гу Забота (ru already used for 在乎蛊)
+1175 | collision | 仙蛊在乎 — гу Забота (ru already used for 在乎蛊)
+1176 | common_word | 七天 — семь небес (common word: in 82 chapters before its first)
