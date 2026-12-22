@@ -14,3 +14,5 @@
 1175 | collision | 在乎仙蛊 — гу Забота (ru already used for 在乎蛊)
 1175 | collision | 仙蛊在乎 — гу Забота (ru already used for 在乎蛊)
 1176 | common_word | 七天 — семь небес (common word: in 82 chapters before its first)
+1182 | common_word | 渡劫 — проходить кару (common word: in 141 chapters before its first)
+1182 | objection | 赤光 — красный свет — в тексте это обычное слово, а не имя старейшины: «一道黑光，空空洞洞，一道赤光，火红温暖» — «赤光» стоит в паре с «黑光» и описан как «火红温暖», это цвет луча.
