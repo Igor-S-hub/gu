@@ -18,3 +18,13 @@
 1090 | common_word | 四通八达 — Путь на все стороны (common word: in 5 chapters before its first)
 1091 | alias | 浪剑 — гу Волновой меч (suspected alias of 浪剑仙蛊)
 1091 | common_word | 浪剑 — гу Волновой меч (common word: in 7 chapters before its first)
+1092 | common_word | 影宗福地 — благословенная земля секты Теней (common word: in 6 chapters before its first)
+1092 | common_word | 壮魂 — укрепление души (common word: in 19 chapters before its first)
+1092 | common_word | 炼魂 — закалка души (common word: in 11 chapters before its first)
+1092 | common_word | 我意 — собственная воля (common word: in 17 chapters before its first)
+1093 | common_word | 荒犬 — пес пустошей (common word: in 8 chapters before its first)
+1093 | alias | 招灾 — гу Зов беды (suspected alias of 招灾蛊)
+1093 | common_word | 招灾 — гу Зов беды (common word: in 28 chapters before its first)
+1093 | objection | 狗屎运 — гу Удача дурака — в [80] «狗屎运就是己运真传的精髓之一，掌握我手» речь о том же гу, который в [68] назван «你的狗屎运仙蛊», а в [71] и [78] коротко «狗屎运»: он «в моих руках» у Фан Юаня. Второе имя «гу Шальная удача» для того же гу в соседних абзацах сбивает читателя.
+1094 | objection | 态度 — позиция (по смыслу: «твёрдая позиция», «ясная позиция») — в тексте это обычное слово «отношение, позиция», а не бессмертный гу: «方源态度坚决» (о решимости Фан Юаня). Подстановка «гу Отношение» дала бы бессмыслицу.
+1095 | objection | 态度 — позиция — в [29] «如此分明的态度» значит «такая явная позиция» (Зелёный выбросил материалы, пропитанные волей Неба), это не бессмертный гу.
