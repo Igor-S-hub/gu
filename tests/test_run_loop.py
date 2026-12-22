@@ -474,16 +474,21 @@ def test_gate_uses_the_engine_of_the_step(repo, monkeypatch):
     assert reads.seen == [("other", "before_call"), ("other", "waiting")]
 
 
-def test_malformed_limit_payload_is_a_hard_stop(repo):
+def test_unreadable_limits_are_unknown_and_the_call_is_tried(repo, capsys):
     root, cfg = repo
     chs = chapters()
-    with pytest.raises(runner.HardStop, match="bad payload"):
-        runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
-                   limits=Reads(engine.LimitReadError("bad payload")))
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
+               limits=Reads(engine.LimitReadError("bad payload")))
+    assert "не прочитан (bad payload), пробуем вызов" in capsys.readouterr().out
+
+
+def test_unreadable_limits_while_waiting_end_the_wait_and_try(repo):
+    root, cfg = repo
+    chs = chapters()
     t = FakeTime()
-    with pytest.raises(runner.HardStop, match="bad payload"):  # also while waiting
-        runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
-                   sleep=t.sleep, clock=t.clock, limits=Reads(engine.Limits(win(99), win(1)), engine.LimitReadError("bad payload")))
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1,
+               sleep=t.sleep, clock=t.clock, limits=Reads(engine.Limits(win(99), win(1)), engine.LimitReadError("bad payload")))
+    assert t.sleeps == [300]
 
 
 def test_unknown_limits_while_waiting_end_the_wait_and_try(repo):

@@ -335,8 +335,9 @@ def _over(thresholds: dict[str, float], lim: engine.Limits, now: float) -> list:
 def _read(limits, engine_name: str, mode: str) -> engine.Limits | None:
     try:
         return limits(engine_name, mode)
-    except engine.LimitReadError as e:
-        raise HardStop(f"limit read: {e}") from e
+    except engine.LimitReadError as e:  # unreadable limits are unknown: the call is tried, its answer carries them
+        ledger.limit_unreadable_line(engine_name, str(e))
+        return None
 
 
 def _nap(sleep, clock) -> None:

@@ -51,6 +51,10 @@ def wait_line(total_seconds: float) -> None:
     print(f"{minutes // 60:02d}:{minutes % 60:02d} total_wait_time", flush=True)
 
 
+def limit_unreadable_line(engine: str, reason: str) -> None:
+    print(f"ЛИМИТ: {engine}: не прочитан ({reason}), пробуем вызов", flush=True)
+
+
 def limit_wait_line(engine: str, lim, over: list, nap: float) -> None:
     """One line per nap of the limit gate. `lim` is None when no limits were ever obtained (only after a refusal); `lim.stale` marks the last known ones; `over` the windows at or over."""
     fmt = lambda t: datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
