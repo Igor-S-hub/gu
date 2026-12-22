@@ -18,3 +18,6 @@
 1120 | common_word | 传音 — передача голоса (common word: in 74 chapters before its first)
 1123 | objection | 不动如山 — непоколебим как гора — здесь это обычный оборот, а не прозвище Гунсунь Ляна: «颇有不动如山的意思» («в этом было что-то от неподвижности горы»), то есть описание манеры Чэнь Чи.
 1124 | common_word | 中隐 — Среднее сокрытие (common word: in 22 chapters before its first)
+1126 | collision | 过往来运 — Прилив и отлив удачи (ru already used for 运往来动)
+1126 | collision | 气运仙蛊 — гу Удача (ru already used for 好运)
+1127 | collision | 过往来动 — Прилив и отлив удачи (ru already used for 运往来动)
