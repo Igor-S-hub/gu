@@ -16,3 +16,5 @@
 1120 | common_word | 上仙 — высший бессмертный (common word: in 20 chapters before its first)
 1120 | common_word | 仙友 — друг-бессмертный (common word: in 9 chapters before its first)
 1120 | common_word | 传音 — передача голоса (common word: in 74 chapters before its first)
+1123 | objection | 不动如山 — непоколебим как гора — здесь это обычный оборот, а не прозвище Гунсунь Ляна: «颇有不动如山的意思» («в этом было что-то от неподвижности горы»), то есть описание манеры Чэнь Чи.
+1124 | common_word | 中隐 — Среднее сокрытие (common word: in 22 chapters before its first)
