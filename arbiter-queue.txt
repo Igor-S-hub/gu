@@ -6,3 +6,7 @@
 1111 | objection | 九天 — девять дней — в 九天九夜 («他们在这里布置蛊阵，已经持续了九天九夜») 九天 — это просто «девять дней» (с «девятью ночами»), а не «девять небес»
 1114 | common_word | 剑眉 — гу Мечевые брови (common word: in 15 chapters before its first)
 1114 | common_word | 鹰巢 — орлиное гнездо (common word: in 6 chapters before its first)
+1116 | common_word | 穿越者 — переселенец (common word: in 9 chapters before its first)
+1116 | common_word | 灾地 — земля бедствий (common word: in 30 chapters before its first)
+1116 | common_word | 禁地 — запретная земля (common word: in 27 chapters before its first)
+1116 | common_word | 贡献 — очки вклада (common word: in 87 chapters before its first)
