@@ -11,3 +11,9 @@
 1222 | common_word | 当代仙子 — нынешняя фея (common word: in 8 chapters before its first)
 1226 | objection | 梦境 — сон — в главах 1226 и 1227 это слово часто означает отдельный сон, сцену, а не область «царство снов»: «梦境中，蛊师接着开口», «周围的梦境便开始缓缓消散，转变成第二幕», «方源是主动沉入自己的梦境之中»
 1228 | common_word | 转身蛊 — гу смены тела (common word: in 17 chapters before its first)
+1229 | alias | 勇气 — гу Мужество (suspected alias of 勇气蛊)
+1229 | common_word | 勇气 — гу Мужество (common word: in 57 chapters before its first)
+1229 | alias | 背叛 — гу Предательство (suspected alias of 背叛蛊)
+1229 | common_word | 背叛 — гу Предательство (common word: in 43 chapters before its first)
+1229 | common_word | 本心 — изначальное сердце (common word: in 6 chapters before its first)
+1229 | objection | 不在乎 — равнодушно — здесь обычное наречие, а не договор Фан Юаня: «雪民不在乎地道：“什么呀，这爱情的火，徒有虚表…”»
