@@ -9,3 +9,5 @@
 1414 | objection | 空穴 — (не термин) — в [49] «并非空穴来风了» это часть идиомы 空穴来风 («слухи не на пустом месте»); «Полость пространства» разрушила бы смысл, поэтому идиома передана целиком
 1420 | common_word | 五域乱战 — смута пяти областей (common word: in 52 chapters before its first)
 1421 | common_word | 向天 — Обращение к небу (common word: in 43 chapters before its first)
+1422 | collision | 拳鼓 — Кулак-барабан (ru already used for 鼓拳)
+1422 | collision | 掌钟 — Ладонь-колокол (ru already used for 钟掌)
