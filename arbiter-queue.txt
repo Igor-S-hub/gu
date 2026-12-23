@@ -11,3 +11,6 @@
 1421 | common_word | 向天 — Обращение к небу (common word: in 43 chapters before its first)
 1422 | collision | 拳鼓 — Кулак-барабан (ru already used for 鼓拳)
 1422 | collision | 掌钟 — Ладонь-колокол (ru already used for 钟掌)
+1431 | common_word | 一指流鲨 — Перстовая акула (common word: in 7 chapters before its first)
+1433 | collision | 刀剑河域 — участок мечей и сабель (ru already used for 刀剑河段)
+1433 | common_word | 幽魂意志 — воля Призрака (common word: in 5 chapters before its first)
