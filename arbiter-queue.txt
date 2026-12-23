@@ -14,3 +14,5 @@
 1431 | common_word | 一指流鲨 — Перстовая акула (common word: in 7 chapters before its first)
 1433 | collision | 刀剑河域 — участок мечей и сабель (ru already used for 刀剑河段)
 1433 | common_word | 幽魂意志 — воля Призрака (common word: in 5 chapters before its first)
+1434 | common_word | 刀气 — энергия сабли (common word: in 5 chapters before its first)
+1436 | collision | 弓家 — клан Гун (ru already used for 宫家)
