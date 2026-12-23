@@ -24,3 +24,5 @@
 1239 | common_word | 天罡气 — ци небесного свода (common word: in 9 chapters before its first)
 1239 | objection | 狗屎运 — гу Удача дурака — голое 狗屎运 здесь краткая форма 狗屎运仙蛊, того же гу, который защищает Фан Юаня: «分薄了狗屎运的效果»; рядом в тексте «狗屎运仙蛊护持», «狗屎运仙蛊的威能»
 1239 | objection | 算不尽 — не мог просчитать до конца — в «连方源都算不尽里面的变化» это обычный глагол «не мочь исчислить до конца», а не личина Неисчислимый
+1241 | common_word | 黑云 — черное облако (common word: in 7 chapters before its first)
+1242 | common_word | 大时代 — великая эпоха (common word: in 13 chapters before its first)
