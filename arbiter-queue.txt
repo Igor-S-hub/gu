@@ -3,3 +3,7 @@
 1261 | objection | 梦境 — сон (сновидение) — в тексте это слово обозначает отдельные сновидческие сцены, а не царство: «这个梦境终于结束了», «这个梦境也不是全无好处», «没有了梦境的困扰». «Царство снов» в этих фразах звучит неестественно.
 1266 | common_word | 峰主 — хозяин пика (common word: in 9 chapters before its first)
 1266 | objection | 石破天惊 — потрясающая небо (комбинация) — в [103] это оборот-идиома при слове «комбинация», а не название комбинации Ши Лэя: «他不出手则已，一出手就是石破天惊的杀招！» Речь о Му Линлане, у которого своей комбинации с таким именем нет.
+1271 | collision | 玄极子 — Сюаньцзицзы (ru already used for 玄机子)
+1271 | common_word | 第一雪峰 — первый снежный пик (common word: in 6 chapters before its first)
+1273 | common_word | 意蛊 — гу воли (common word: in 37 chapters before its first)
+1275 | common_word | 王莲 — виктория-регия (common word: in 5 chapters before its first)
