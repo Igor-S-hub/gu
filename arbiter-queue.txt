@@ -21,3 +21,6 @@
 1340 | objection | 幻魔仙 — демонический бессмертный Семи иллюзий (только в составе 七幻魔仙) — это 七幻 + 魔仙, а не создатель Сада миражей: «不知武庸大人，有没有听说过七幻魔仙？»
 1341 | common_word | 荒级 — класс Пустошь (common word: in 6 chapters before its first)
 1341 | common_word | 道兽 — звери пути (common word: in 9 chapters before its first)
+1344 | common_word | 幕后黑手 — закулисный кукловод (common word: in 17 chapters before its first)
+1345 | objection | 萧山 — рассеялась (не имя; опечатка вместо 消散) — в тексте: «大半的金色雾气萧山，露出峡谷内部的真面目». У подлежащего «золотой туман» нет сказуемого, а 萧山 стоит на месте глагола «рассеяться» (消散); имя Сяо Шань здесь невозможно, поэтому переведено по смыслу.
+1347 | common_word | 有言 — Юянь (common word: in 6 chapters before its first)
