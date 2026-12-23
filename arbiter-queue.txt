@@ -7,3 +7,4 @@
 1271 | common_word | 第一雪峰 — первый снежный пик (common word: in 6 chapters before its first)
 1273 | common_word | 意蛊 — гу воли (common word: in 37 chapters before its first)
 1275 | common_word | 王莲 — виктория-регия (common word: in 5 chapters before its first)
+1281 | objection | 血仇 — кровная месть (строчными, как обычное существительное) — в записи ru стоит как имя бессмертного гу, но здесь это обычное слово о мести за мать: «娘亲，你的血仇我还没有报！»
