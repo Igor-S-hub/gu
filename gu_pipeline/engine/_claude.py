@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -19,7 +20,8 @@ from .types import Failure, Invocation, LimitReadError, Limits, Result, Tokens, 
 # --model/--effort, so they are removed from the child environment. An unknown --effort value only prints a warning
 # on stderr and the CLI runs at the default effort: that is turned into a failure here.
 # The limit-hit text ("You've hit your session limit · resets 3pm") comes from the docs, not reproduced.
-# Parsing is strict: any other shape is a failure of kind `other`, never a guessed answer.
+# Parsing is strict: any other shape is a failure of kind `other`, never a guessed answer. One exception: a
+# `rate_limit_event` without the two windows only prints a warning and is ignored (limits then come from `/usage`).
 
 REMOVED_ENV = ("CLAUDE_CODE_EFFORT_LEVEL", "ANTHROPIC_MODEL")
 
@@ -98,7 +100,13 @@ def parse_stream(stdout: str) -> Parsed:
     res = results[0]
     inits = [e for e in evs if e["type"] == "system" and e.get("subtype") == "init"]
     session_id = inits[0].get("session_id") if len(inits) == 1 else None
-    limits = [e for e in evs if e["type"] == "rate_limit_event"]
+    limits = []
+    for e in evs:
+        if e["type"] == "rate_limit_event":
+            try:
+                limits.append(_rate_limit(e))
+            except UnexpectedOutput as w:
+                print(f"warning: {w}: {json.dumps(e.get('rate_limit_info'))[:200]}", file=sys.stderr)
     is_error, text = res.get("is_error"), res.get("result")
     if not isinstance(is_error, bool) or not isinstance(text, str):
         raise UnexpectedOutput("result has no is_error / result text")
@@ -108,16 +116,12 @@ def parse_stream(stdout: str) -> Parsed:
             tokens = _tokens(res.get("usage"))
         except UnexpectedOutput:
             tokens = Tokens()
-        try:
-            rl = _rate_limit(limits[-1]) if limits else None
-        except UnexpectedOutput:
-            rl = None
-        return Parsed(None, session_id, tokens, rl, text, api_status if isinstance(api_status, int) and not isinstance(api_status, bool) else None)
+        return Parsed(None, session_id, tokens, limits[-1] if limits else None, text, api_status if isinstance(api_status, int) and not isinstance(api_status, bool) else None)
     if not isinstance(session_id, str) or not session_id or len(inits) != 1:
         raise UnexpectedOutput("no system/init event with a session id")
     if res.get("session_id") not in (None, session_id):
         raise UnexpectedOutput("session ids of init and result differ")
-    return Parsed(text, session_id, _tokens(res.get("usage")), _rate_limit(limits[-1]) if limits else None, None, None)
+    return Parsed(text, session_id, _tokens(res.get("usage")), limits[-1] if limits else None, None, None)
 
 
 _LIMIT = re.compile(r"you['’]ve hit your\b[^\n]*?\blimit", re.I)
@@ -141,10 +145,12 @@ def classify_failure(message: str, api_status: int | None = None) -> Failure:
 # were obtained, the wall-clock time of the last `/usage` attempt, whatever it returned, and why that attempt gave
 # no value. One rule for every mode: a value younger than WAIT_REFRESH is served as is; an older one (or none) is
 # refreshed through `/usage`, but not more often than once per WAIT_REFRESH, so an unknown answer is not retried on
-# every nap. A failed refresh never discards the last known value: it is served however old, marked `stale` with the
-# reason, and the caller judges it (a window whose reset time has passed counts as reset). None only means that no
-# value has ever been obtained. A `rate_limit_event` of a call replaces the value at once. Ages are wall-clock
-# (time.time keeps counting through a host sleep).
+# every nap. A failed refresh (unknown answer or `LimitReadError`) never discards the last known value: it is served
+# however old, marked `stale` with the reason, and the caller judges it (a window whose reset time has passed counts
+# as reset). Only when no value has ever been obtained does `LimitReadError` propagate, and None mean unknown. A
+# `rate_limit_event` of a call replaces the value at once. A usage-limit refusal marks one window full (see
+# `_mark_full`), since the refusal itself proves it. Ages are wall-clock (time.time keeps counting through a host
+# sleep).
 # `/usage` (no model call, cost 0): `usage_report` is a top-level field of its `assistant` event; `rate_limits` is
 # null (seen on 2.1.352) or its `limits` is null when the CLI's request to the usage endpoint failed: unknown,
 # which never replaces a known value. The human-readable text is never parsed (it may show stale numbers).
@@ -245,7 +251,12 @@ def read_limits(mode: str, timeout: float = 60) -> Limits | None:
         return k.limits
     if k.attempted is None or now - k.attempted >= WAIT_REFRESH:
         k.attempted = now
-        got = _ask_usage(timeout)
+        try:
+            got = _ask_usage(timeout)
+        except LimitReadError as e:
+            if k.limits is None:
+                raise
+            got = str(e)
         if isinstance(got, Limits):
             k.limits, k.obtained, k.unknown = got, now, None
         else:
@@ -253,6 +264,36 @@ def read_limits(mode: str, timeout: float = 60) -> Limits | None:
     if k.limits is not None and k.unknown:
         return replace(k.limits, stale=f"/usage: {k.unknown}")
     return k.limits
+
+
+_SESSION = re.compile(r"\bsession\b", re.I)
+_WEEK = re.compile(r"\bweek(?:ly)?\b", re.I)
+
+
+# A usage-limit refusal proves a window is full, whatever the last numbers said. The window named in the refusal
+# ("session" is the 5h one, "weekly" the week one) is set to 100% keeping its known reset time; with no window named,
+# the fullest one that has not yet reset. Nothing is done when no limits are known or the chosen window has already
+# reset (its reset time is past), so the gate just naps once after the refusal. The "resets 3pm" text is not parsed.
+def _mark_full(message: str) -> None:
+    k, now = _known, _now()
+    if k.limits is None:
+        return
+    named = _LIMIT.search(message)
+    named = named.group(0) if named else ""
+    wins = {"primary": k.limits.primary, "secondary": k.limits.secondary}
+    if _SESSION.search(named):
+        pick = "primary"
+    elif _WEEK.search(named):
+        pick = "secondary"
+    else:
+        live = {n: w for n, w in wins.items() if w.resets_at > now}
+        if not live:
+            return
+        pick = max(live, key=lambda n: live[n].used_percent)
+    if wins[pick].resets_at <= now:
+        return
+    k.limits = replace(k.limits, **{pick: Window(100.0, wins[pick].resets_at)})
+    k.obtained = now
 
 
 # Failures are returned in `Result.failure`, never retried: the caller decides.
@@ -278,6 +319,8 @@ def execute(inv: Invocation, timeout: float | None) -> Result:
             failure = Failure("other", f"exit code {code}: {err.strip()[:300]}")
     if parsed and parsed.rate_limit:
         _known.limits, _known.obtained, _known.unknown = _from_event(parsed.rate_limit), _now(), None
+    if failure and failure.kind == "usage_limit":
+        _mark_full(failure.message)
     if not parsed:
         return Result(None, None, Tokens(), code, duration, failure, err)
     return Result(None if failure else parsed.text, parsed.session_id, parsed.tokens, code, duration, failure, err,

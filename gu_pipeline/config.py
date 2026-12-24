@@ -40,6 +40,7 @@ class Config:
     note_review: bool = True  # switch for the рецензент примечаний (it also needs [steps.note_reviewer])
     core_size: int = 15  # entries in the ядро of a volume
     common_word_chapters: int = 5  # a new term in at least this many earlier оригинал chapters is queued as a common word
+    source: Path | None = None  # the file this config was loaded from (the run re-reads its limits from it)
 
     @property
     def limit_thresholds(self) -> dict[str, float]:
@@ -60,6 +61,22 @@ class Config:
 
 # Single source of the optional keys' defaults: the Config fields; the two opt-outs are on by default.
 _DEFAULTS = {f.name: f.default for f in fields(Config) if f.default is not MISSING} | {"card": True, "arbiter": True}
+
+
+def load_thresholds(path: Path | str) -> dict[str, float]:
+    """Only `limit` and `limit_week` of the config file, validated as numbers: the run re-reads them while going."""
+    path = Path(path)
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError as e:
+        raise ConfigError(f"cannot read config {path}: {e}") from e
+    out = {}
+    for name, key in (("5h", "limit"), ("week", "limit_week")):
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ConfigError(f"config {path}: key {key!r} must be a number, got {value!r}")
+        out[name] = float(value)
+    return out
 
 
 def load(path: Path | str = "pipeline.toml") -> Config:
@@ -143,4 +160,4 @@ def load(path: Path | str = "pipeline.toml") -> Config:
     if common_word_chapters < 1:
         raise ConfigError(f"config {path}: common_word_chapters must be positive")
     return Config(batch_hanzi, style, steps, limit, limit_week, term_check, get("plot_limit_tokens", int), period,
-                  note_review, core_size, common_word_chapters)
+                  note_review, core_size, common_word_chapters, path)

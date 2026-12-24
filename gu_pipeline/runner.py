@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import arbiter, batcher, card, checks, engine, ledger, mechanics, mirror, notes, prompt, termbase
+from . import config
 from .config import Config
 from .corpus import Chapter
 
@@ -300,7 +301,7 @@ def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay: 
     if replay and (hit := replay.find(inv, extra)):  # no engine call, so no limit gate and no usage record
         ledger.replay_line(inv.step, hit)
         return hit
-    lim = _gate(cfg.limit_thresholds, limits, inv.engine, sleep, clock)
+    lim = _gate(_thresholds(cfg), limits, inv.engine, sleep, clock)
     res = _call_with_retry(call, inv, usage_path, {**extra, **_used_percent(lim)}, sleep)
     if replay and res.session_id:
         replay.live.add(res.session_id)
@@ -308,7 +309,7 @@ def _call_step(call, inv, usage_path, extra, cfg, limits, sleep, clock, replay: 
         if replay:
             replay.reset()
         print(f"    usage limit hit mid-{inv.step}, unit discarded: {res.failure.message[:200]}", flush=True)
-        _gate(cfg.limit_thresholds, limits, inv.engine, sleep, clock, refused=True)
+        _gate(_thresholds(cfg), limits, inv.engine, sleep, clock, refused=True)
         raise LimitRestart
     return res
 
@@ -325,6 +326,21 @@ def _used_percent(lim: engine.Limits | None) -> dict:
 # and read again in waiting mode. The nap is cut into sleeps measured against the wall clock: time.sleep runs on the
 # monotonic clock, which stops during system suspend, so after a resume the nap ends no later than CHECK_EVERY.
 CHECK_EVERY = 300.0
+
+
+# `limit` and `limit_week` are re-read from the config file at every gate check (before a call and after each nap), so
+# they can be changed while the run is going. Only these two keys are read and checked (a role file or style.md
+# edited mid-run does not matter); a file that cannot be read or parsed, or a missing or non-numeric threshold,
+# stops the run. A Config without a source file (built in code) keeps its own values.
+def _thresholds(cfg: Config):
+    def read() -> dict[str, float]:
+        if cfg.source is None:
+            return cfg.limit_thresholds
+        try:
+            return config.load_thresholds(cfg.source)
+        except (config.ConfigError, ValueError) as e:
+            raise HardStop(f"pipeline.toml: {e}") from e
+    return read
 
 
 def _over(thresholds: dict[str, float], lim: engine.Limits, now: float) -> list:
@@ -346,11 +362,11 @@ def _nap(sleep, clock) -> None:
         sleep(min(CHECK_EVERY, left))
 
 
-def _gate(thresholds: dict[str, float], limits, engine_name: str, sleep, clock, refused: bool = False) -> engine.Limits | None:
+def _gate(thresholds, limits, engine_name: str, sleep, clock, refused: bool = False) -> engine.Limits | None:
     """`refused`: the engine just refused the call, so at least one nap precedes the next call."""
     lim = _read(limits, engine_name, engine.WAITING if refused else engine.BEFORE_CALL)
     while True:
-        over = _over(thresholds, lim, clock()) if lim else []
+        over = _over(thresholds(), lim, clock()) if lim else []
         if not over and not refused:
             return lim
         ledger.limit_wait_line(engine_name, lim, over, CHECK_EVERY)

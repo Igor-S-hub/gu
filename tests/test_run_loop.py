@@ -621,3 +621,107 @@ def test_claude_usage_limit_refusal_waits_and_restarts_without_a_redundant_usage
     t = FakeTime()
     runner.run(cfg, chs, root, limit_chapters=1, sleep=t.sleep, clock=t.clock)
     assert cli.asked == ["usage", "call", "call"] and t.sleeps == [300]
+
+
+# --- limit marking after a refusal, and thresholds re-read from pipeline.toml ------------------------------------
+
+def write_toml(root, limit=100, week=100, extra="", engine_name="codex"):
+    (root / "pipeline.toml").write_text(
+        f'batch_hanzi = 250\nstyle = "style.md"\nlimit = {limit}\nlimit_week = {week}\nterm_check = false\n'
+        f'card = false\narbiter = false\nnote_review = false\n{extra}[steps.translator]\nengine = "{engine_name}"\n'
+        'model = "m"\neffort = "medium"\nrole_file = "role.md"\n', encoding="utf-8")
+    return root / "pipeline.toml"
+
+
+def sourced(root, **kw):
+    from gu_pipeline import config
+    return config.load(write_toml(root, **kw))
+
+
+def test_refusal_marks_the_window_full_and_the_gate_waits_for_its_reset(repo, monkeypatch):
+    from gu_pipeline.engine import _claude
+    root, _ = repo
+    cfg, chs = sourced(root, engine_name="claude"), chapters()
+    t = FakeTime(1000.0)
+    _claude.forget_limits()
+    monkeypatch.setattr(_claude, "_now", t.clock)
+    monkeypatch.setattr(_claude, "_ask_usage", lambda timeout: (_ for _ in ()).throw(engine.LimitReadError("down")))
+    _claude._known.limits, _claude._known.obtained = engine.Limits(win(98, 1000.0 + 7200), win(5, 1000.0 + 90000)), 1000.0
+    answers = [engine.Result(None, "s", engine.Tokens(), 1, 0.1,
+                             engine.Failure("usage_limit", "You've hit your session limit · resets 3pm")),
+               engine.Result(good_answer(chs[:2]), "s2", engine.Tokens(), 0, 1)]
+
+    def call(inv, usage_path, extra=None):
+        res = answers.pop(0)
+        if res.failure:
+            _claude._mark_full(res.failure.message)
+        return res
+    try:
+        runner.run(cfg, chs, root, call=call, limit_chapters=1, sleep=t.sleep, clock=t.clock, limits=lambda eng, mode: _claude.read_limits(mode))
+    finally:
+        _claude.forget_limits()
+    assert t.now >= 1000.0 + 7200 and sum(t.sleeps) == t.now - 1000.0 and len(t.sleeps) == 24   # not one nap
+    assert (root / "translation/ru/volume 1/1.md").exists()
+
+
+def test_thresholds_are_reread_before_a_call_and_after_each_nap(repo, capsys):
+    root, _ = repo
+    cfg, chs = sourced(root, limit=80), chapters()
+    t = FakeTime(0.0)
+
+    def sleep(s):
+        t.sleep(s)
+        if len(t.sleeps) == 2:                       # edited while the run waits
+            write_toml(root, limit=95)
+    reads = Reads(*[engine.Limits(win(90, 9999.0), win(1)) for _ in range(5)])
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1, sleep=sleep, clock=t.clock,
+               limits=reads)
+    assert t.sleeps == [300, 300]
+    assert capsys.readouterr().out.count("ЛИМИТ") == 2
+
+
+def test_threshold_edit_before_the_call_applies_to_that_gate(repo):
+    root, _ = repo
+    cfg, chs = sourced(root, limit=80), chapters()
+    write_toml(root, limit=95)
+    t = FakeTime()
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1, sleep=t.sleep, clock=t.clock,
+               limits=Reads(engine.Limits(win(90, 9999.0), win(1))))
+    assert t.sleeps == []
+
+
+@pytest.mark.parametrize("broken", ["not = [toml", "limit = 'x'\n", None])
+def test_a_config_that_no_longer_loads_stops_the_run(repo, broken):
+    root, _ = repo
+    cfg, chs = sourced(root), chapters()
+    if broken is None:
+        (root / "pipeline.toml").unlink()
+    else:
+        (root / "pipeline.toml").write_text(broken)
+    with pytest.raises(runner.HardStop) as e:
+        runner.run(cfg, chs, root, call=fake([], []), limit_chapters=1, sleep=lambda s: None,
+                   limits=Reads(ok()))
+    assert e.value.reason.startswith("pipeline.toml: ")
+
+
+def test_a_config_broken_mid_wait_stops_the_run(repo):
+    root, _ = repo
+    cfg, chs = sourced(root, limit=80), chapters()
+    t = FakeTime()
+
+    def sleep(s):
+        t.sleep(s)
+        write_toml(root, limit="'x'")
+    with pytest.raises(runner.HardStop, match="pipeline.toml"):
+        runner.run(cfg, chs, root, call=fake([], []), limit_chapters=1, sleep=sleep, clock=t.clock,
+                   limits=Reads(engine.Limits(win(90, 9999.0), win(1)), engine.Limits(win(90, 9999.0), win(1))))
+
+
+def test_only_the_thresholds_are_checked_on_reread(repo):
+    root, _ = repo
+    cfg, chs = sourced(root), chapters()
+    write_toml(root, extra="unknown_key = 1\n")   # a full config load would reject it
+    t = FakeTime()
+    runner.run(cfg, chs, root, call=fake([good_answer(chs[:2])], []), limit_chapters=1, sleep=t.sleep, clock=t.clock,
+               limits=Reads(ok()))
+    assert (root / "translation/ru/volume 1/1.md").exists()

@@ -189,3 +189,8 @@ def test_missing_chronicler_or_arbiter_is_a_startup_error_unless_opted_out(tmp_p
 def test_chronicler_without_plot_shrink_step_is_a_config_error(tmp_path):
     with pytest.raises(config.ConfigError, match="plot_shrink"):
         config.load(card_cfg(tmp_path, steps=("chronicler",)))
+
+
+def test_config_remembers_the_file_it_was_loaded_from(tmp_path):
+    path = write_cfg(tmp_path)
+    assert config.load(path).source == path

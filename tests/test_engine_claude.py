@@ -119,6 +119,14 @@ def test_missing_rate_limit_event_is_allowed(tmp_path, monkeypatch):
     assert res.failure is None and res.rate_limit is None
 
 
+def test_rate_limit_event_without_windows_is_only_a_warning(tmp_path, monkeypatch, capsys):
+    stdout = dump([{**e, "rate_limit_info": {"status": "allowed"}} if e["type"] == "rate_limit_event" else e
+                   for e in events()])
+    res, _ = run(tmp_path, monkeypatch, stdout)
+    assert res.failure is None and res.text == "ok" and res.rate_limit is None
+    assert "five_hour/seven_day" in capsys.readouterr().err
+
+
 def test_success_is_written_to_usage_and_store(tmp_path, monkeypatch):
     run(tmp_path, monkeypatch)
     rec = json.loads((tmp_path / "usage.jsonl").read_text().splitlines()[0])
@@ -247,8 +255,6 @@ def edit_result(fn):
     ("usage field not a number", edit_result(lambda e: e["usage"].update(input_tokens="2"))),
     ("usage field missing", edit_result(lambda e: e["usage"].pop("cache_read_input_tokens"))),
     ("session ids differ", edit_result(lambda e: e.update(session_id="other"))),
-    ("rate limit without windows", dump([{**e, "rate_limit_info": {"status": "allowed"}} if e["type"] == "rate_limit_event" else e
-                                         for e in events()])),
 ])
 def test_unexpected_shape_is_a_failure_not_a_guess(tmp_path, monkeypatch, name, stdout):
     res, _ = run(tmp_path, monkeypatch, stdout)
@@ -556,10 +562,89 @@ def test_a_read_error_leaves_the_old_value_untouched(monkeypatch, clock):
     first = engine.read_limits("claude", engine.WAITING)
     clock.now += 31 * 60
     cli.usage = "garbage\n"
+    lim = engine.read_limits("claude", engine.WAITING)                # the error does not drop the known value
+    assert (lim.primary, lim.secondary) == (first.primary, first.secondary)
+    assert lim.stale.startswith("/usage: ") and "not JSON" in lim.stale
+    clock.now += 300
+    again = engine.read_limits("claude", engine.WAITING)               # the attempt is recorded: no new request
+    assert again.stale == lim.stale and cli.asked == ["usage", "usage"]
+
+
+def test_a_read_error_with_no_known_value_propagates(monkeypatch, clock):
+    Cli(monkeypatch, usage="garbage\n")
     with pytest.raises(engine.LimitReadError):
         engine.read_limits("claude", engine.WAITING)
-    after = engine.read_limits("claude", engine.WAITING)
-    assert (after.primary, after.secondary) == (first.primary, first.secondary)
+
+
+def hit_with(monkeypatch, clock, tmp_path, text, windows=None):
+    """Known limits from the usage (35%/37%, resets 1797627000 / 1797775200), then a refusal."""
+    cli = Cli(monkeypatch, stream=dump([e for e in map(json.loads, limit_hit(text).splitlines())
+                                        if e["type"] != "rate_limit_event"]))
+    clock.now = 1797600000.0
+    engine.read_limits("claude", engine.WAITING)
+    if windows:
+        from gu_pipeline.engine import _claude
+        _claude._known.limits = engine.Limits(*windows)
+    assert call(tmp_path).failure.kind == "usage_limit"
+    return engine.read_limits("claude", engine.WAITING), cli
+
+
+@pytest.mark.parametrize("text,full", [
+    ("You've hit your session limit · resets 3pm", "primary"),
+    ("You've hit your Weekly limit · resets Mon", "secondary"),
+    ("You've hit your week limit", "secondary"),
+])
+def test_a_refusal_marks_the_named_window_full_keeping_its_reset(monkeypatch, clock, tmp_path, text, full):
+    lim, _ = hit_with(monkeypatch, clock, tmp_path, text)
+    assert (lim.primary.used_percent, lim.secondary.used_percent) == ((100, 37) if full == "primary" else (35, 100))
+    assert (lim.primary.resets_at, lim.secondary.resets_at) == (1797627000, 1797775200)
+
+
+def test_a_refusal_naming_no_window_marks_the_fullest_live_one(monkeypatch, clock, tmp_path):
+    lim, _ = hit_with(monkeypatch, clock, tmp_path, "You've hit your limit · resets 3pm")
+    assert pct(lim) == (35, 100)
+
+
+def test_unnamed_refusal_skips_a_window_already_reset(monkeypatch, clock, tmp_path):
+    past = engine.Window(90, 1797500000.0)
+    lim, _ = hit_with(monkeypatch, clock, tmp_path, "You've hit your limit",
+                      (past, engine.Window(10, 1797775200.0)))
+    assert (lim.primary, lim.secondary.used_percent) == (past, 100)
+
+
+def test_refusal_with_nothing_live_changes_nothing(monkeypatch, clock, tmp_path):
+    a, b = engine.Window(90, 1797500000.0), engine.Window(10, 1797500001.0)
+    lim, _ = hit_with(monkeypatch, clock, tmp_path, "You've hit your limit", (a, b))
+    assert (lim.primary, lim.secondary) == (a, b)
+
+
+def test_refusal_naming_a_window_already_reset_changes_nothing(monkeypatch, clock, tmp_path):
+    a, b = engine.Window(90, 1797500000.0), engine.Window(10, 1797775200.0)
+    lim, _ = hit_with(monkeypatch, clock, tmp_path, "You've hit your session limit", (a, b))
+    assert (lim.primary, lim.secondary) == (a, b)
+
+
+def test_refusal_with_an_empty_cache_changes_nothing(monkeypatch, clock, tmp_path):
+    cli = Cli(monkeypatch, stream=dump([e for e in map(json.loads, refused_stream().splitlines())
+                                        if e["type"] != "rate_limit_event"]), usage=USAGE_NULL)
+    assert call(tmp_path).failure.kind == "usage_limit"
+    assert engine.read_limits("claude", engine.WAITING) is None
+    assert cli.asked == ["call", "usage"]
+
+
+def test_the_marking_goes_on_top_of_the_event_of_the_refused_call(monkeypatch, clock, tmp_path):
+    Cli(monkeypatch, stream=refused_stream())          # carries an event: 30% / 36%
+    clock.now = 1797600000.0
+    assert call(tmp_path).failure.kind == "usage_limit"
+    lim = engine.read_limits("claude", engine.WAITING)
+    assert pct(lim) == (100, 36) and lim.stale is None
+
+
+def test_the_marked_value_is_fresh_for_30_minutes(monkeypatch, clock, tmp_path):
+    lim, cli = hit_with(monkeypatch, clock, tmp_path, "You've hit your session limit")
+    clock.now += 29 * 60
+    assert pct(engine.read_limits("claude", engine.WAITING)) == (100, 37)
+    assert cli.asked == ["usage", "call"]
 
 
 def test_an_event_after_a_failed_refresh_replaces_the_stale_value(monkeypatch, clock, tmp_path):
@@ -584,13 +669,13 @@ def test_usage_result_with_is_error_is_an_error(monkeypatch, clock):
 
 
 @pytest.mark.parametrize("bad", [1.5, -0.1, True, "0.3"])
-def test_event_utilization_outside_0_1_is_unexpected_output(tmp_path, monkeypatch, bad):
+def test_event_utilization_outside_0_1_is_ignored_with_a_warning(tmp_path, monkeypatch, capsys, bad):
     evs = events()
     for e in evs:
         if e["type"] == "rate_limit_event":
             e["rate_limit_info"]["unifiedWindows"]["five_hour"]["utilization"] = bad
     res, _ = run(tmp_path, monkeypatch, dump(evs))
-    assert res.failure.kind == "other" and "unexpected" in res.failure.message.lower()
+    assert res.failure is None and res.rate_limit is None and "warning" in capsys.readouterr().err
 
 
 def test_event_utilization_is_a_clean_percent(monkeypatch, clock, tmp_path):
