@@ -26,3 +26,7 @@
 1477 | common_word | 仙僵肉身 — тело бессмертного мертвеца (common word: in 26 chapters before its first)
 1479 | collision | 百花凝萃 — жидкость ста цветов (ru already used for 百花凝液)
 1479 | objection | 百花 — сто цветов — в 百花凝液 и 百花凝萃 это обычное «сто цветов», а не имя Бай Хуа: «他将应当利用的蛊材，都取出来…形成一团百花凝液», «和其他蛊材一样，它早就被方源收藏在炼道仙阵当中，沐浴过了百花凝萃»
+1480 | common_word | 石窍 — каменная апертура (common word: in 8 chapters before its first)
+1481 | alias | 小吃 — гу Закуска (suspected alias of 小吃仙蛊)
+1481 | common_word | 小吃 — гу Закуска (common word: in 8 chapters before its first)
+1483 | objection | 秦百胜 — Цинь Байхэ — в этой главе везде «秦百合», а в [54] стоит «尤婵和秦百胜的打击可想而知。这两位东海闻名的美人仙子…»: речь о двух феях-красавицах, значит, «秦百胜» здесь описка вместо «秦百合»
