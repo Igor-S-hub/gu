@@ -21,3 +21,5 @@
 1644 | common_word | 运气 — ци удачи (common word: in 277 chapters before its first)
 1644 | common_word | 大气 — гу Великая ци (common word: in 65 chapters before its first)
 1644 | collision | 小家之气蛊 — гу мелочной ци (ru already used for 小家子气蛊)
+1645 | objection | 日蛊 — гу День — в тексте он назван бессмертным гу, а бессмертные гу по правилам пишутся с заглавной и в именительном: «这三只宙道仙蛊若是把转数提升上去»
+1648 | common_word | 老鬼 — старина Призрак (common word: in 26 chapters before its first)
