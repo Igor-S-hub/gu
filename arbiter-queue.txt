@@ -14,3 +14,7 @@
 1543 | common_word | 银色巨人 — серебряный великан (common word: in 8 chapters before its first)
 1543 | objection | 无上 — верховный — в «掌握着无上的权柄» слово — обычное прилагательное «высший», а не ступень мастерства; «непревзойденная власть» звучит неестественно.
 1546 | common_word | 仙风 — бессмертный ветер (common word: in 20 chapters before its first)
+1547 | common_word | 风平 — гу Безветрие (common word: in 8 chapters before its first)
+1547 | common_word | 浪静 — гу Покой волн (common word: in 7 chapters before its first)
+1548 | common_word | 人来人往 — Туда и обратно (common word: in 11 chapters before its first)
+1550 | objection | 石破天惊 — потрясающий удар (по смыслу, без термина) — в тексте это стёртая идиома о силе удара, а не имя бессмертной комбинации Ши Лэя: «天庭不出手则以，一出手就石破天惊！»
