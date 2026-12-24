@@ -1,2 +1,7 @@
 1556 | common_word | 反噬 — откат (common word: in 148 chapters before its first)
 1566 | common_word | 魂灯 — лампа души (common word: in 20 chapters before its first)
+1568 | common_word | 仙道战场 — бессмертное поле боя (common word: in 36 chapters before its first)
+1569 | common_word | 意志 — воля (common word: in 332 chapters before its first)
+1569 | common_word | 幽魂真传 — истинное наследие Призрака (common word: in 18 chapters before its first)
+1569 | common_word | 毛民蛊仙 — мохнатые бессмертные (common word: in 73 chapters before its first)
+1570 | objection | 独角 — единственный рог — в этом тексте 独角 не имя, а обычное слово «одинокий рог» у жука: «这种蛊虫，宛如独角仙» и «头部是一只雄壮有力的独角»; подстановка «Дуцзяо» здесь бессмысленна, нужна пометка, что вариант только для имени персонажа
