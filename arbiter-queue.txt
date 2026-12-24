@@ -4,3 +4,6 @@
 1656 | common_word | 海市 — морской рынок (common word: in 10 chapters before its first)
 1657 | common_word | 小渔村 — рыбацкая деревушка (common word: in 5 chapters before its first)
 1657 | common_word | 信道凡蛊 — смертный гу пути вестей (common word: in 47 chapters before its first)
+1661 | objection | 鲛人 — русалка / русал (об отдельном лице); «русалочий народ» — только о народе в целом — Оригинал называет так отдельных людей: «鲛人少女夏琳», «一位女性鲛人», «两个鲛人嬷嬷»; «русалочий народ» вместо лица даёт громоздкие обороты вроде «девушка русалочьего народа».
+1662 | common_word | 圣城 — священный город (common word: in 21 chapters before its first)
+1662 | collision | 苏怡 — Су И (ru already used for 苏毅)
