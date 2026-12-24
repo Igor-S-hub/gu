@@ -1,0 +1,4 @@
+1653 | common_word | 龙鲸 — драконий кит (common word: in 8 chapters before its first)
+1653 | common_word | 老村长 — старый староста (common word: in 5 chapters before its first)
+1655 | collision | 梭织海蜘蛛 — челночный морской паук (ru already used for 织梭海蜘蛛)
+1656 | common_word | 海市 — морской рынок (common word: in 10 chapters before its first)
