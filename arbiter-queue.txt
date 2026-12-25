@@ -30,3 +30,6 @@
 1791 | common_word | 数蛊 — гу чисел (common word: in 108 chapters before its first)
 1791 | alias | 连击 — серийная атака (suspected alias of 连击战法)
 1793 | common_word | 天梯 — Небесная лестница (common word: in 36 chapters before its first)
+1799 | objection | 万我 — клан Вань (не «Легион») — в 1799 [66] «万我三仙看了，心中的讶异这才稍缓了一些» речь о трёх бессмертных клана Вань, как в [62] «万家三仙越发吃惊»; это опечатка вместо 万家
+1800 | collision | 杂念重生 — Мысли вразброд (ru already used for 杂念丛生)
+1801 | common_word | 智取 — Добыча умом (common word: in 5 chapters before its first)
