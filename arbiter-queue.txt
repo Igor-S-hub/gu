@@ -15,3 +15,5 @@
 1687 | common_word | 怪兽 — чудище (common word: in 21 chapters before its first)
 1690 | common_word | 变通 — гу Гибкость (common word: in 5 chapters before its first)
 1693 | objection | 红莲岛 — остров каменного лотоса — в [55] речь об острове, который Небесный двор нашёл в реке Времени и окружил, а это остров каменного лотоса, а не база Фан Юаня: «我们已是将这座红莲岛困住，只待进去探索了», затем «红莲石岛乃是红莲魔尊亲手布置»
+1702 | common_word | 同仇敌忾 — Общая вражда (common word: in 10 chapters before its first)
+1702 | collision | 吴发 — У Фа (ru already used for 武罚)
