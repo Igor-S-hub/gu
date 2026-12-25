@@ -30,3 +30,7 @@
 1747 | alias | 无极 — демонический почтенный Беспредельный (suspected alias of 无极魔尊)
 1747 | common_word | 无极 — демонический почтенный Беспредельный (common word: in 31 chapters before its first)
 1748 | common_word | 一视同仁 — Равный взгляд на всех (common word: in 13 chapters before its first)
+1749 | common_word | 宙道分身 — двойник пути времени (common word: in 29 chapters before its first)
+1749 | common_word | 长毛 — Длинношерстый (common word: in 101 chapters before its first)
+1749 | objection | 战功 — боевые заслуги — в «是他的赫赫战功» слово употреблено образно, о громких подвигах, а не об очках как о валюте: «三根胸骨和那段战斗影像，实质上是方源的赤裸炫耀»
+1751 | common_word | 昨日 — гу Вчерашний день (common word: in 6 chapters before its first)
