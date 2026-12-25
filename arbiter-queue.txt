@@ -1,2 +1,7 @@
 1901 | common_word | 主阵 — главная формация (common word: in 6 chapters before its first)
 1901 | common_word | 名号 — титул (common word: in 53 chapters before its first)
+1913 | objection | 狗屎运 — гу Удача дурака — это тот же гу, что в оригинале назван 狗屎运仙蛊, а вариант «гу Шальная удача» расходится с ним: «七转——狗屎运！» и в тексте рядом «刚刚升炼成功的狗屎运仙蛊，更曾是巨阳仙尊的本命仙蛊».
+1915 | collision | 苍穹脊背 — Хребет небосвода (ru already used for 天穹脊背)
+1915 | common_word | 伤痕累累 — Весь в шрамах (common word: in 50 chapters before its first)
+1915 | common_word | 两败俱伤 — Обоюдный урон (common word: in 26 chapters before its first)
+1916 | objection | 仙招 — бессмертная формация — в 1914 у Шэнь Шана «要布置出一座满足我要求的人道仙招» говорит о «座» и «布置», а следом называет то же самое «又因为是人道仙阵»; здесь речь о формации, а не о приёме.
