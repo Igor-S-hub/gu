@@ -9,3 +9,8 @@
 1866 | common_word | 云人 — облачные люди (common word: in 19 chapters before its first)
 1867 | collision | 人形云雾 — облачные люди (ru already used for 云人)
 1869 | objection | 桃花运 — удача в любви («персиковый цвет») — здесь это не бессмертный гу, а состояние удачи, в которое Фан Юань переводит цветок-удачу двойника: «李小白的花朵气运变得鲜艳红润，仿佛春日里的桃花——正是桃花运！», «转化成桃花运后，事半功倍，和外运蝴蝶形成巧�the互动». Вариант «гу Цветение персика» читается так, будто Ли Сяобай получил сам гу; пришлось смягчить оборотом «удача гу Цветение персика».
+1870 | common_word | 才子 — талант (common word: in 16 chapters before its first)
+1871 | common_word | 瓶颈 — предел (common word: in 22 chapters before its first)
+1871 | common_word | 接应 — встречающие (common word: in 37 chapters before its first)
+1871 | objection | 元气 — жизненные силы — здесь образное выражение о сохранности рода, а не о виде энергии: «最大程度上保留元气»
+1873 | collision | 万里变通大阵 — формация Гибкости дальних далей (ru already used for 万里变通阵)
