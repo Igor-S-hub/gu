@@ -23,3 +23,4 @@
 1786 | collision | 五色光气 — пятицветная ци (ru already used for 五彩光气)
 1786 | collision | 五色光柱 — пятицветный столп света (ru already used for 五彩光柱)
 1786 | collision | 五界之秘 — тайны Пяти границ (ru already used for 五界奥义)
+1790 | common_word | 年流伏诛 — Казнь потоком Нянь (common word: in 9 chapters before its first)
