@@ -7,3 +7,4 @@
 1761 | alias | 偷生 — гу Украденная жизнь (suspected alias of 偷生仙蛊)
 1761 | common_word | 偷生 — гу Украденная жизнь (common word: in 21 chapters before its first)
 1763 | objection | 独角 — единственный рог — в оригинале это обычное слово, а не имя: «它头有独角，有十多丈长的身躯» (у него на голове единственный рог), поэтому «Дуцзяо» здесь читается как название рога.
+1766 | common_word | 退一步 — Шаг назад (common word: in 57 chapters before its first)
