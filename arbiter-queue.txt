@@ -21,3 +21,7 @@
 1877 | collision | 翻天覆地 — Переворот неба и земли (ru already used for 天翻地覆)
 1877 | common_word | 翻天覆地 — Переворот неба и земли (common word: in 26 chapters before its first)
 1877 | objection | 独角 — жук-носорог — здесь 独角 лишь часть слова 独角仙 («жук-носорог»), а не имя: «头部翘起独角仙似的角»
+1878 | collision | 兽灾洞天 — пещерные небеса Звериного бедствия (ru already used for 兽劫洞天)
+1878 | common_word | 兽灾洞天 — пещерные небеса Звериного бедствия (common word: in 18 chapters before its first)
+1879 | collision | 东海盛宴 — пир Восточного моря (ru already used for 东海酒宴)
+1881 | collision | 东海大宴 — пир Восточного моря (ru already used for 东海酒宴)
