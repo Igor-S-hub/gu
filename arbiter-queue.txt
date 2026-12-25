@@ -24,3 +24,5 @@
 1835 | common_word | 龙将 — драконий полководец (common word: in 7 chapters before its first)
 1835 | objection | 正道 — верный путь — в «攻敌必救，乃是兵法正道» слово означает правильный, образцовый приём военного искусства, а не праведную сторону или путь праведных.
 1839 | common_word | 尊者真传 — истинное наследие почтенного (common word: in 7 chapters before its first)
+1843 | common_word | 暗门 — потайной ход (common word: in 7 chapters before its first)
+1843 | common_word | 天命 — предначертание (common word: in 6 chapters before its first)
