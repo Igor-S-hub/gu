@@ -4,3 +4,4 @@
 2114 | common_word | 黄钟 — Хуанчжун (common word: in 10 chapters before its first)
 2114 | common_word | 紫金 — Цзыцзинь (common word: in 41 chapters before its first)
 2114 | objection | 独角 — однорогий — в «身上的图腾冲天而起，是一头独角山羊» и «它是一只独角仙，宛若钢锭» 独角 значит «с одним рогом» (однорогий козёл, жук-носорог), а не имя собственное
+2121 | common_word | 血仙 — бессмертный пути крови (common word: in 7 chapters before its first)
