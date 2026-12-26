@@ -28,3 +28,12 @@ def test_load_indexes_original(tmp_path):
     assert chs[0].title == "标题1" and chs[0].paragraphs == ["甲乙。", "丙。"]
     assert chs[0].hanzi == 5  # title 2 + paragraphs 3
     assert chs[0].path == tmp_path / "volume 1" / "1.md"
+
+
+def test_cut_chapter_replaces_the_original(tmp_path):
+    for d, text in (("original", "полный"), ("original-cut", "[Вырезано цензурой. Описание]")):
+        (tmp_path / d / "volume 1").mkdir(parents=True)
+        (tmp_path / d / "volume 1" / "2.md").write_text(f"## 第二节：乙\n\n{text}\n", encoding="utf-8")
+    (tmp_path / "original" / "volume 1" / "1.md").write_text("## 第一节：甲\n\n一\n", encoding="utf-8")
+    chs = corpus.load(tmp_path / "original")
+    assert [(c.global_number, c.paragraphs) for c in chs] == [(1, ["一"]), (2, ["[Вырезано цензурой. Описание]"])]
