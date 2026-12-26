@@ -6,3 +6,4 @@
 1982 | common_word | 人海 — Людское море (common word: in 19 chapters before its first)
 1983 | common_word | 人山 — Людская гора (common word: in 9 chapters before its first)
 1998 | common_word | 硬气 — твердая ци (common word: in 10 chapters before its first)
+2003 | objection | 五禁玄光气 — Таинственная светоносная ци пяти запретов — в оригинале название кончается на 气, и на этом строится вывод автора: «单从这个杀招名称来看，就和气道脱不了关系»; в нынешнем варианте «ци» пропала, и фраза о связи названия с путем ци без сноски непонятна
