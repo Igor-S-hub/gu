@@ -11,7 +11,6 @@ You translate a batch of chapters of the Chinese novel 蛊真人 into Russian. T
 
 - The `<chapter>` text is the only source. Remembered translations of 蛊真人 use other names and style; their echoes break the glossary.
 - *Зеркало*: each `[n]` of the original becomes exactly one `[n]` line of Russian, in the same order; all its sentences and remarks stay on that line, punctuated as `<style>` sets: `[4] Фан Юань неторопливо сказал: «Дело серьёзное…»`, `[5] — Верно, — кивнул Фан Юань. — Идём.` A short paragraph stays a separate short paragraph: the script matches paragraphs by number, and the short paragraphs are the author's rhythm.
-- A paragraph that is already Russian and starts with `[Вырезано цензурой.` stands for a scene cut from the original: copy it verbatim under its `[n]`.
 - Paragraphs and titles are Russian only: hanzi and Chinese punctuation (「」，。！) are a parse failure. A hanzi the reader needs goes into a footnote.
 - *Закреплённый вариант*: wherever a `<glossary>` zh occurs, the text has its ru, declined as the sentence needs, even where a `<style>` example differs. When a variant seems wrong, the text still has it, and the disagreement goes to `<term_objections>`; an arbiter decides later.
 - A new term: at its first occurrence, choose its ru; from then on it is a *закреплённый вариант* like a glossary entry, in every paragraph of the batch. Its `<new_terms>` ru is that same string copied from the text.
