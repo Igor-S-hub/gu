@@ -1,1 +1,8 @@
 2054 | common_word | 狂蛮真传 — истинное наследие Неистового Дикаря (common word: in 11 chapters before its first)
+2058 | common_word | 地道 — Подземный ход (common word: in 614 chapters before its first)
+2058 | common_word | 地牢 — Подземная темница (common word: in 6 chapters before its first)
+2058 | common_word | 产地 — Родящая земля (common word: in 16 chapters before its first)
+2058 | common_word | 阵地 — Земля формаций (common word: in 19 chapters before its first)
+2058 | common_word | 藏地 — Сокровенная земля (common word: in 8 chapters before its first)
+2058 | common_word | 墓地 — Могильная земля (common word: in 20 chapters before its first)
+2059 | objection | 王庭 — королевский двор (когда речь о дворе русалочьего народа) — в оригинале «东海鲛人王庭»: это двор подводного народа в Восточном море, и слово «ставка», означающее стан в походе или кочевье, к нему плохо подходит.
