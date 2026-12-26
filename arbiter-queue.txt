@@ -11,3 +11,6 @@
 1919 | objection | 小四 — (не переводить здесь как имя) — «小四» входит в слово «小四域»: «因为界壁的存在，其他小四域倒不会受到寒潮荼毒» — речь о малых областях апертуры, а не о Малыше Четвертом.
 1921 | objection | 度日如年 — день как год — в этом месте это обычная идиома о мучительном ожидании, а не бессмертная комбинация: «紫薇仙子守在天庭中，简直是度日如年»
 1927 | collision | 刘惠 — Лю Хуэй (ru already used for 刘灰)
+1930 | common_word | 瓦解 — Распад (common word: in 90 chapters before its first)
+1931 | common_word | 人脉 — людские жилы (common word: in 38 chapters before its first)
+1932 | common_word | 无双 — Нет равных (common word: in 46 chapters before its first)
