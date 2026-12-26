@@ -5,3 +5,8 @@
 2114 | common_word | 紫金 — Цзыцзинь (common word: in 41 chapters before its first)
 2114 | objection | 独角 — однорогий — в «身上的图腾冲天而起，是一头独角山羊» и «它是一只独角仙，宛若钢锭» 独角 значит «с одним рогом» (однорогий козёл, жук-носорог), а не имя собственное
 2121 | common_word | 血仙 — бессмертный пути крови (common word: in 7 chapters before its first)
+2122 | common_word | 蒲牢 — Пулао (common word: in 11 chapters before its first)
+2122 | common_word | 赑屃 — Бися (common word: in 7 chapters before its first)
+2123 | objection | 正道 — правильный порядок / законный порядок — в «但正道自有规则» слово относится не к фракции или пути, а к правилам надлежащей, законной передачи места: «…按照家族传统，必须是上一位族长任命转交，才最是正统». «Праведный путь» здесь читается как название лагеря и сбивает смысл.
+2124 | common_word | 外城 — внешний город (common word: in 9 chapters before its first)
+2124 | common_word | 内城 — внутренний город (common word: in 34 chapters before its first)
