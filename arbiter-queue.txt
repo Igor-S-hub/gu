@@ -15,3 +15,4 @@
 2087 | collision | 做梦蛊 — гу Сновидение (ru already used for 做梦仙蛊)
 2089 | alias | 倒凤派 — фракция противников Фэн (suspected alias of 倒凤派系)
 2089 | common_word | 幻灭 — Развеянный мираж (common word: in 5 chapters before its first)
+2093 | common_word | 魂雾 — туман душ (common word: in 13 chapters before its first)
