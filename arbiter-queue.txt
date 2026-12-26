@@ -11,3 +11,4 @@
 2043 | common_word | 巨阳一击 — Удар Великого Солнца (common word: in 5 chapters before its first)
 2044 | common_word | 两天 — два неба (common word: in 143 chapters before its first)
 2044 | objection | 地沟 — ров (в обычном значении переводить по смыслу) — здесь это не название места, а борозда, только что пробитая столбом света: «一条崭新的人造地沟».
+2047 | common_word | 主上 — повелитель (common word: in 21 chapters before its first)
