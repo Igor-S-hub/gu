@@ -9,3 +9,5 @@
 2178 | common_word | 斩草 — Покос (common word: in 5 chapters before its first)
 2183 | common_word | 小黄 — Рыжик (common word: in 15 chapters before its first)
 2183 | common_word | 星影 — звездная тень (common word: in 5 chapters before its first)
+2185 | common_word | 好蛊 — гу Хорошо (common word: in 26 chapters before its first)
+2188 | common_word | 波光粼粼 — Мерцающая рябь (common word: in 16 chapters before its first)
