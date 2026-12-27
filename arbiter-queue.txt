@@ -1,2 +1,4 @@
 2157 | common_word | 圣山 — священная гора (common word: in 5 chapters before its first)
 2157 | common_word | 雪崩 — Лавина (common word: in 5 chapters before its first)
+2165 | collision | 乐土大墓 — гробница Земли блаженства (ru already used for 乐土之墓)
+2166 | common_word | 劫云 — тучи кары (common word: in 11 chapters before its first)
