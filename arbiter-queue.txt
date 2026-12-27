@@ -9,3 +9,10 @@
 2227 | common_word | 正常蛊 — гу Норма (common word: in 10 chapters before its first)
 2227 | common_word | 合道 — слияние с путем (common word: in 9 chapters before its first)
 2231 | objection | 星念蛊 — гу Звездная мысль — здесь это бессмертный гу, один из тех, что отдают Созвездию в ответ на требование «第二只仙蛊»: «还是挑选了星念蛊优先送给星宿仙尊»; бессмертному гу нужна форма с именем в именительном, как у записи 星念仙蛊.
+2235 | common_word | 道痕互斥 — взаимное отторжение следов пути (common word: in 25 chapters before its first)
+2237 | common_word | 自然道痕 — природные следы пути (common word: in 16 chapters before its first)
+2237 | objection | 星念蛊 — гу Звездная мысль — здесь это бессмертный гу, тот же, что 星念仙蛊: «星眸蛊、星念蛊、恒蛊……», и далее «星宿仙尊盯着自家仙窍中的这三只仙蛊»
+2238 | common_word | 流水 — Текучая вода (common word: in 81 chapters before its first)
+2238 | common_word | 细水长流 — Тонкий ручей течет долго (common word: in 5 chapters before its first)
+2238 | common_word | 行云流水 — Плывущие облака и текучая вода (common word: in 16 chapters before its first)
+2238 | objection | 侦查杀招 — комбинация разведки — здесь это не комбинация Небесного двора, отмечающая цель, а средство наблюдения самого Фан Юаня: «催起侦查杀招。下一刻，他的目光就穿透海面»
