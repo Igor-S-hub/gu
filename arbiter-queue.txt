@@ -1,1 +1,3 @@
 2203 | common_word | 飞霜 — Фэйшуан (common word: in 15 chapters before its first)
+2204 | common_word | 战斗体系 — боевая система (common word: in 23 chapters before its first)
+2204 | objection | 人如故 — Прежний облик (без «гу», когда это название комбинации) — в этой главе так названа не гу, а составная комбинация: «复合仙道杀招——人如故！方源又催动一记杀招，不断治疗自身».
