@@ -6,3 +6,5 @@
 2219 | collision | 堪回首 — гу Взгляд в прошлое (ru already used for 观往仙蛊)
 2222 | objection | 油水 — масляная вода (только как материал; в обычном значении переводить по смыслу: «нажива», «есть чем поживиться») — здесь речь о выгоде, а не о материале для выплавки: «击杀龙鳄不需要上缴，油水真是丰厚»
 2226 | common_word | 光火 — светоносный огонь (common word: in 27 chapters before its first)
+2227 | common_word | 正常蛊 — гу Норма (common word: in 10 chapters before its first)
+2227 | common_word | 合道 — слияние с путем (common word: in 9 chapters before its first)
