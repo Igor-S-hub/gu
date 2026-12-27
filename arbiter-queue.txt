@@ -11,3 +11,6 @@
 2183 | common_word | 星影 — звездная тень (common word: in 5 chapters before its first)
 2185 | common_word | 好蛊 — гу Хорошо (common word: in 26 chapters before its first)
 2188 | common_word | 波光粼粼 — Мерцающая рябь (common word: in 16 chapters before its first)
+2190 | common_word | 大世界 — великий мир (common word: in 34 chapters before its first)
+2190 | objection | 困境 — беды; в обычном значении переводить по смыслу («трудное положение», «ловушка») — здесь речь не о зверях из предания, а о положении, в которое загнали героев: «令方源、巨阳仙僵陷入困境»
+2191 | objection | 翻江 — гу Переворот реки; термин только когда речь о самом гу — здесь это обычный образ в описании ударов ногами, а не гу: «又好似狂龙翻江»
