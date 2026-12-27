@@ -5,3 +5,5 @@
 2172 | common_word | 入魔 — демоническое безумие (common word: in 17 chapters before its first)
 2172 | objection | 蛮多 — Мань До (только как имя; в обычном значении переводить по смыслу) — в реплике «很好，数量蛮多。» это не имя, а «довольно много», поэтому в тексте переведено по смыслу
 2176 | common_word | 对蛊 — гу правоты (common word: in 92 chapters before its first)
+2177 | collision | 认真蛊 — гу Усердие (ru already used for 努力蛊)
+2178 | common_word | 斩草 — Покос (common word: in 5 chapters before its first)
