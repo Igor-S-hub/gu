@@ -14,3 +14,8 @@
 2190 | common_word | 大世界 — великий мир (common word: in 34 chapters before its first)
 2190 | objection | 困境 — беды; в обычном значении переводить по смыслу («трудное положение», «ловушка») — здесь речь не о зверях из предания, а о положении, в которое загнали героев: «令方源、巨阳仙僵陷入困境»
 2191 | objection | 翻江 — гу Переворот реки; термин только когда речь о самом гу — здесь это обычный образ в описании ударов ногами, а не гу: «又好似狂龙翻江»
+2197 | common_word | 轻伤 — Легкое ранение (common word: in 31 chapters before its first)
+2197 | common_word | 重伤 — Тяжелое ранение (common word: in 257 chapters before its first)
+2197 | common_word | 致命伤 — Смертельная рана (common word: in 8 chapters before its first)
+2197 | common_word | 感伤 — Душевная рана (common word: in 5 chapters before its first)
+2198 | common_word | 天无绝人之路 — Небо всегда оставляет путь (common word: in 8 chapters before its first)
