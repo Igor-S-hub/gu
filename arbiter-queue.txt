@@ -7,3 +7,5 @@
 2176 | common_word | 对蛊 — гу правоты (common word: in 92 chapters before its first)
 2177 | collision | 认真蛊 — гу Усердие (ru already used for 努力蛊)
 2178 | common_word | 斩草 — Покос (common word: in 5 chapters before its first)
+2183 | common_word | 小黄 — Рыжик (common word: in 15 chapters before its first)
+2183 | common_word | 星影 — звездная тень (common word: in 5 chapters before its first)
