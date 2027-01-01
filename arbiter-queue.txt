@@ -26,3 +26,6 @@
 2291 | collision | 兵卒仙蛊 — гу солдата (ru already used for 士卒蛊)
 2291 | collision | 伍长仙蛊 — гу старшего пятерки (ru already used for 伍长蛊)
 2293 | common_word | 心境 — Душевный мир (common word: in 78 chapters before its first)
+2295 | common_word | 大爱盟 — Союз Великой Любви (common word: in 26 chapters before its first)
+2295 | common_word | 人魂 — людская душа (common word: in 79 chapters before its first)
+2296 | common_word | 天地真精 — истинная суть неба и земли (common word: in 34 chapters before its first)
