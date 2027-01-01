@@ -18,3 +18,4 @@
 2274 | common_word | 血海 — море крови (common word: in 68 chapters before its first)
 2274 | common_word | 应运而生 — Рожденный по зову удачи (common word: in 7 chapters before its first)
 2275 | collision | 大衍阵 — формация Порождения (ru already used for 衍化大阵)
+2279 | common_word | 星雾 — звездный туман (common word: in 6 chapters before its first)
