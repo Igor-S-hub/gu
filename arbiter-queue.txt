@@ -10,3 +10,6 @@
 2260 | common_word | 血缘 — гу Кровное родство (common word: in 17 chapters before its first)
 2262 | objection | 石宗 — Ши Чжун (только в этом месте) — в абзаце 55 это опечатка оригинала вместо 石忠: «这位神秘蛊仙如此态度，也让石宗感到一些不妥», торг в сцене ведет только 石忠, поэтому в тексте поставлено «Ши Чжуну»; сам вариант «Ши Цзун» для 石宗 менять не нужно.
 2263 | common_word | 升仙劫 — кара вознесения (common word: in 6 chapters before its first)
+2267 | collision | 天膜 — небесный полог (ru already used for 天幕)
+2267 | common_word | 天柱 — небесный столп (common word: in 19 chapters before its first)
+2269 | common_word | 天堑 — небесная преграда (common word: in 18 chapters before its first)
