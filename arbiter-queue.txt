@@ -21,3 +21,5 @@
 2279 | common_word | 星雾 — звездный туман (common word: in 6 chapters before its first)
 2283 | common_word | 脑袋瓜 — дыня-голова (common word: in 8 chapters before its first)
 2283 | objection | 拆招 — по смыслу «отвечать на ход», «парировать» — в этой главе это часть обычного оборота, а не разделение комбинации на части: «种种举措，既有见招拆招，也有稳扎稳打»; термин «разъятие» стоит оставить только для боевого приема
+2288 | common_word | 家天下 — Поднебесная как одна семья (common word: in 9 chapters before its first)
+2288 | collision | 铁白旗 — Те Байци (ru already used for 铁白棋)
