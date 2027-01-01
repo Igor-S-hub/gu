@@ -9,3 +9,4 @@
 2258 | common_word | 一盘散沙 — Россыпь песка (common word: in 6 chapters before its first)
 2260 | common_word | 血缘 — гу Кровное родство (common word: in 17 chapters before its first)
 2262 | objection | 石宗 — Ши Чжун (только в этом месте) — в абзаце 55 это опечатка оригинала вместо 石忠: «这位神秘蛊仙如此态度，也让石宗感到一些不妥», торг в сцене ведет только 石忠, поэтому в тексте поставлено «Ши Чжуну»; сам вариант «Ши Цзун» для 石宗 менять не нужно.
+2263 | common_word | 升仙劫 — кара вознесения (common word: in 6 chapters before its first)
