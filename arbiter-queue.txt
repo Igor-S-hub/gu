@@ -23,3 +23,6 @@
 2283 | objection | 拆招 — по смыслу «отвечать на ход», «парировать» — в этой главе это часть обычного оборота, а не разделение комбинации на части: «种种举措，既有见招拆招，也有稳扎稳打»; термин «разъятие» стоит оставить только для боевого приема
 2288 | common_word | 家天下 — Поднебесная как одна семья (common word: in 9 chapters before its first)
 2288 | collision | 铁白旗 — Те Байци (ru already used for 铁白棋)
+2291 | collision | 兵卒仙蛊 — гу солдата (ru already used for 士卒蛊)
+2291 | collision | 伍长仙蛊 — гу старшего пятерки (ru already used for 伍长蛊)
+2293 | common_word | 心境 — Душевный мир (common word: in 78 chapters before its first)
