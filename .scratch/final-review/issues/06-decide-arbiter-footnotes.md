@@ -31,3 +31,5 @@ Still open. Other choices for the user: 1-11, 1-7, 1-14, the two gu names in `03
 10. 侦查杀招 «комбинация слежения», 81 chapters, about 40% wrong by sample: needs a pass chapter by chapter in the text edit, not a replacement.
 
 Duplicates: A3-1 = A5-16 = A4-3; A3-12 = A1-4; A5-14 = A4-1; A5-17 = A1-7; A5-18 = A4-4; A5-5 is in 04-2 too (text from check-b); A7-1 = A13 + A17 of `02-tail.md`, already decided, text edit pending.
+
+Decided by the user, 2027-01-02, in [Collect the user's remarks on volumes 1-2](12-collect-reader-remarks.md): footnote findings 1-4, 1-5, 1-6, 1-7, 2-1 approved (1-7 in other words, see there); «терем» → «павильон».

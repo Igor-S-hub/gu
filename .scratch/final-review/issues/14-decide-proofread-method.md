@@ -16,3 +16,9 @@ Settle at least:
 - cost against the usage limits.
 
 If one of these needs its own session, split it into a ticket.
+
+## Comments
+
+2027-01-02, from [Collect the user's remarks on volumes 1-2](12-collect-reader-remarks.md):
+- Decide how far the author's repeats (500 years, rebirth, retold flashbacks) may be trimmed; they are in the original. Proposed, not decided: delete no paragraph or flashback, condense only what is said twice within one chapter; anything more is a separate abridged version.
+- Names repeated where the subject is clear, mostly in dialogue, are a class of error the proofread looks for.

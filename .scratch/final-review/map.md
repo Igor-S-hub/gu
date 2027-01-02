@@ -26,6 +26,7 @@ The Russian text of all 2334 chapters, proofread and corrected on branch `final-
 - [Settle the tail, chapters 2301-2334](issues/02-settle-tail.md): queue, footnotes and dropped remarks decided and applied; renames in earlier chapters wait for the text edit.
 - [Review the footnotes from the start of the project](issues/03-review-footnotes.md): 130 findings on 512 footnote events, risky ones double-checked; four general decisions are recorded in the arbiter-and-footnote decision ticket, the rest wait there.
 - [Review the arbiter's verdicts](issues/04-review-arbiter-verdicts.md): 142 findings, double-checked; common-word and collision verdicts sampled at 2% errors and not widened; choices for the user are listed in the arbiter-and-footnote decision ticket.
+- [Collect the user's remarks on volumes 1-2](issues/12-collect-reader-remarks.md): «терем» becomes «павильон», five footnotes of volume 2 go, repeated names are a class for the proofread; the author's repeats wait for the proofread method ticket.
 
 ## Not yet specified
 
