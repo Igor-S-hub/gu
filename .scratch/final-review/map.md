@@ -25,6 +25,7 @@ The Russian text of all 2334 chapters, proofread and corrected on branch `final-
 - [Research how to proofread a machine translation of a novel](issues/13-research-proofreading.md): compare with the original, keep finding apart from fixing, expect about half the errors per round, measure recall in the pilot.
 - [Settle the tail, chapters 2301-2334](issues/02-settle-tail.md): queue, footnotes and dropped remarks decided and applied; renames in earlier chapters wait for the text edit.
 - [Review the footnotes from the start of the project](issues/03-review-footnotes.md): 130 findings on 512 footnote events, risky ones double-checked; four general decisions are recorded in the arbiter-and-footnote decision ticket, the rest wait there.
+- [Review the arbiter's verdicts](issues/04-review-arbiter-verdicts.md): 142 findings, double-checked; common-word and collision verdicts sampled at 2% errors and not widened; choices for the user are listed in the arbiter-and-footnote decision ticket.
 
 ## Not yet specified
 
