@@ -22,6 +22,8 @@ The Russian text of all 2334 chapters, proofread and corrected on branch `final-
 ## Decisions so far
 
 - [Agree the review method](issues/01-agree-review-method.md): scope, order, approval flow and models for the arbiter, footnote and termbase reviews.
+- [Research how to proofread a machine translation of a novel](issues/13-research-proofreading.md): compare with the original, keep finding apart from fixing, expect about half the errors per round, measure recall in the pilot.
+- [Settle the tail, chapters 2301-2334](issues/02-settle-tail.md): queue, footnotes and dropped remarks decided and applied; renames in earlier chapters wait for the text edit.
 
 ## Not yet specified
 

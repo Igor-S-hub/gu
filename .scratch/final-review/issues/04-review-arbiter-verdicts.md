@@ -19,3 +19,4 @@ Known leads, unverified by a reviewer:
 - Old variants left: heading of v5/857, v5/132, v5/135, v6/102, v6/130, v6/318, v3/132, v4/158, heading of v2/31.
 - Short and full names of one gu differ: 态度/态度蛊, 变形/变形仙蛊, 剑遁/剑遁仙蛊, 时运/时运仙蛊.
 - 不甘之心 went from the user-approved «непримиримое сердце» back to «сердце неуспокоенности».
+- The locals for 1445 and 1471 (魂啸) are settled in [Settle the tail](02-settle-tail.md); skip them.
