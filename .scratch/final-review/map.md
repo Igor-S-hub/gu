@@ -27,6 +27,7 @@ The Russian text of all 2334 chapters, proofread and corrected on branch `final-
 - [Review the footnotes from the start of the project](issues/03-review-footnotes.md): 130 findings on 512 footnote events, risky ones double-checked; four general decisions are recorded in the arbiter-and-footnote decision ticket, the rest wait there.
 - [Review the arbiter's verdicts](issues/04-review-arbiter-verdicts.md): 142 findings, double-checked; common-word and collision verdicts sampled at 2% errors and not widened; choices for the user are listed in the arbiter-and-footnote decision ticket.
 - [Collect the user's remarks on volumes 1-2](issues/12-collect-reader-remarks.md): «терем» becomes «павильон», five footnotes of volume 2 go, repeated names are a class for the proofread; the author's repeats wait for the proofread method ticket.
+- [Check the termbase against the Chinese](issues/05-check-termbase-against-chinese.md): 5645 entries read, 266 findings double-checked, 6 refuted; main cause is short forms translated apart from full ones; choices for the user are listed in the termbase decision ticket.
 
 ## Not yet specified
 
