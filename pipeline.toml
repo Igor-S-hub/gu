@@ -1,6 +1,6 @@
 batch_hanzi = 12000
 limit = 100  # percent of the 5-hour window at which the run waits for its reset
-limit_week = 90  # percent of the weekly window at which the run waits for its reset
+limit_week = 75  # percent of the weekly window at which the run waits for its reset
 plot_limit_tokens = 3500  # карточка plot limit (estimated tokens)
 arbiter_period = 50  # the арбитр runs at the first пачка boundary reaching each multiple of this глава number
 style = "style.md"
@@ -10,7 +10,7 @@ note_review = true  # рецензент примечаний at the арбит�
 
 [steps.translator]
 engine = "claude"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
 effort = "high"
 role_file = "roles/translator.md"
 
@@ -19,20 +19,20 @@ role_file = "roles/translator.md"
 # plot_limit_tokens: cheap estimate, 1 token per CJK char and per 3 other chars (card.estimate_tokens).
 [steps.chronicler]
 engine = "claude"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
 effort = "medium"
 role_file = "roles/chronicler.md"
 
 [steps.plot_shrink]
 engine = "claude"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
 effort = "medium"
 role_file = "roles/plot_shrink.md"
 
 # Soft term check and правка (term_check = true by default).
 [steps.pravka]
 engine = "claude"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
 effort = "medium"
 role_file = "roles/pravka.md"
 
@@ -41,19 +41,19 @@ role_file = "roles/pravka.md"
 # arbiter_period (top of the file, default 50): the арбитр runs at the first пачка boundary reaching each multiple.
 [steps.arbiter]
 engine = "claude"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
 effort = "medium"
 role_file = "roles/arbiter.md"
 
 [steps.retropravka]
 engine = "claude"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
 effort = "medium"
 role_file = "roles/retropravka.md"
 
 # Рецензент примечаний: runs after the арбитр on the same boundary; off with `note_review = false`.
 [steps.note_reviewer]
 engine = "claude"
-model = "claude-sonnet-5-5"
+model = "claude-sonnet-5-6"
 effort = "medium"
 role_file = "roles/note_reviewer.md"

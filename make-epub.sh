@@ -16,3 +16,5 @@ run_pandoc 2
 run_pandoc 3
 
 run_pandoc 4
+run_pandoc 5
+run_pandoc 6
